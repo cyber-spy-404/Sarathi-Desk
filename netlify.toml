@@ -1,0 +1,55 @@
+# Netlify configuration — frontend static preview ONLY.
+# IMPORTANT: SarathiDesk's backend (Express 4 + SQLite + uploads + SMTP) CANNOT run inside Netlify static hosting.
+# Deploy the backend using Dockerfile / render.yaml (Render, Railway, or Fly.io), then uncomment the proxy
+# redirects below and replace https://YOUR-BACKEND-HOST with your live backend URL.
+
+[build]
+  publish = "public"
+  command = ""
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+
+# Uncomment once backend is deployed (e.g. Render) so API, auth cookies & /admin work on the same origin:
+# [[redirects]]
+#   from = "/api/*"
+#   to = "https://YOUR-BACKEND-HOST/api/:splat"
+#   status = 200
+#   force = true
+#
+# [[redirects]]
+#   from = "/admin"
+#   to = "https://YOUR-BACKEND-HOST/admin"
+#   status = 200
+#   force = true
+#
+# [[redirects]]
+#   from = "/admin/*"
+#   to = "https://YOUR-BACKEND-HOST/admin/:splat"
+#   status = 200
+#   force = true
+
+# Clean HTML routes inside public/ (never publish private_views/, src/, or data/)
+[[redirects]]
+  from = "/services"
+  to = "/services.html"
+  status = 200
+
+[[redirects]]
+  from = "/services/*"
+  to = "/service.html"
+  status = 200
+
+[[redirects]]
+  from = "/qr-approve"
+  to = "/qr-approve.html"
+  status = 200
+
+[[redirects]]
+  from = "/reset-password"
+  to = "/reset-password.html"
+  status = 200

@@ -41,6 +41,22 @@ services:
         value: mdaswifrezasarkar@oksbi
       - key: DEFAULT_UPI_PAYEE_NAME
         value: SarathiDesk Services
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_SECURE
+        value: "0"
+      - key: SMTP_REQUIRE_TLS
+        value: "1"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      - key: PAYMENT_APPROVAL_EMAIL
+        sync: false
       - key: ADMIN_NAME
         sync: false
       - key: ADMIN_EMAIL
