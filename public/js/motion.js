@@ -1,0 +1,204 @@
+/* Declarative IntersectionObserver reveals, dynamic stagger, rAF KPI roll-up & countdown */
+(function () {
+  const prefersReduced = () =>
+    Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+  let sharedObserver = null;
+  let visibilityObserver = null;
+
+  function revealElement(el) {
+    if (!el || !(el instanceof HTMLElement)) return;
+    el.classList.add('is-visible');
+    if (el.hasAttribute('data-stagger')) {
+      const children = Array.from(el.children);
+      children.forEach((child, idx) => {
+        if (child instanceof HTMLElement) {
+          child.style.transitionDelay = `${Math.min(idx * 40, 240)}ms`;
+          child.classList.add('is-visible');
+        }
+      });
+    }
+  }
+
+  function isInViewport(el) {
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 && rect.top < window.innerHeight + 40 && rect.bottom > -40;
+  }
+
+  function getObserver() {
+    if (sharedObserver) return sharedObserver;
+    if (!('IntersectionObserver' in window)) return null;
+    sharedObserver = new IntersectionObserver(
+      (entries, obs) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            revealElement(entry.target);
+            obs.unobserve(entry.target);
+          }
+        }
+      },
+      { threshold: 0.04, rootMargin: '0px 0px -16px 0px' }
+    );
+    return sharedObserver;
+  }
+
+  function initReveals(root = document) {
+    const targets = Array.from(root.querySelectorAll('[data-animate]'));
+    if (!targets.length) return;
+    if (prefersReduced()) {
+      targets.forEach(revealElement);
+      return;
+    }
+
+    const obs = getObserver();
+    for (const el of targets) {
+      if (el.classList.contains('is-visible')) continue;
+      if (el.closest('[hidden]')) continue;
+      if (!obs || isInViewport(el)) {
+        revealElement(el);
+      } else {
+        obs.observe(el);
+      }
+    }
+  }
+
+  function refreshReveals(root = document) {
+    window.requestAnimationFrame(() => initReveals(root));
+  }
+
+  /**
+   * Watches `hidden` attribute removals so newly shown sections (dashboard,
+   * admin workspace, QR approval cards) reveal smoothly with zero manual glue.
+   */
+  function watchHiddenToggles() {
+    if (visibilityObserver || !('MutationObserver' in window)) return;
+    visibilityObserver = new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        if (m.type === 'attributes' && m.attributeName === 'hidden') {
+          const target = m.target;
+          if (target instanceof HTMLElement && !target.hidden) {
+            if (target.hasAttribute('data-animate')) {
+              target.classList.remove('is-visible');
+            }
+            refreshReveals(target.parentElement || document);
+          }
+        }
+      }
+    });
+    visibilityObserver.observe(document.body, {
+      attributes: true,
+      attributeFilter: ['hidden'],
+      subtree: true,
+    });
+  }
+
+  /**
+   * Assigns lightweight capped CSS entrance stagger indices (`--sd-i`) to items.
+   * Never runs during continuous search filtering so typing stays instant.
+   */
+  function staggerChildren(container, selector = null, { skip = false } = {}) {
+    if (!container || skip || prefersReduced()) return;
+    const nodes = selector
+      ? Array.from(container.querySelectorAll(selector))
+      : Array.from(container.children);
+    nodes.forEach((node, idx) => {
+      if (!(node instanceof HTMLElement)) return;
+      node.style.setProperty('--sd-i', String(Math.min(idx, 7)));
+      node.classList.add('sd-stagger-item');
+    });
+  }
+
+  /**
+   * Smooth rAF-locked numeric roll-up for KPIs and wallet balances.
+   * Always stops cleanly at the exact target value; instant under reduced motion.
+   */
+  const activeCounts = new WeakMap();
+
+  function animateNumber(el, targetValue, { formatter = (v) => String(Math.round(v)), durationMs = 320 } = {}) {
+    if (!el) return;
+    const to = Number(targetValue);
+    if (!Number.isFinite(to)) return;
+
+    const prevRaf = activeCounts.get(el);
+    if (prevRaf) window.cancelAnimationFrame(prevRaf);
+
+    const prevVal = Number(el.dataset.sdNum);
+    el.dataset.sdNum = String(to);
+
+    if (prefersReduced() || !Number.isFinite(prevVal) || Math.abs(prevVal - to) < 0.005) {
+      el.textContent = formatter(to);
+      return;
+    }
+
+    const startTime = performance.now();
+    const diff = to - prevVal;
+
+    function step(now) {
+      const elapsed = now - startTime;
+      const t = Math.min(1, elapsed / durationMs);
+      // Cubic ease-out matching --ease-spring feel.
+      const eased = 1 - Math.pow(1 - t, 3);
+      if (t >= 1) {
+        el.textContent = formatter(to);
+        activeCounts.delete(el);
+        return;
+      }
+      el.textContent = formatter(prevVal + diff * eased);
+      const id = window.requestAnimationFrame(step);
+      activeCounts.set(el, id);
+    }
+
+    const id = window.requestAnimationFrame(step);
+    activeCounts.set(el, id);
+  }
+
+  /**
+   * Locks a countdown text + scaleX progress bar strictly to requestAnimationFrame.
+   */
+  function startCountdown({ expiresAtMs, totalMs, barEl, labelEl, onExpire }) {
+    let rafId = 0;
+    let stopped = false;
+
+    function tick() {
+      if (stopped) return;
+      const remainMs = Math.max(0, expiresAtMs - Date.now());
+      const ratio = totalMs > 0 ? Math.min(1, remainMs / totalMs) : 0;
+      if (barEl) {
+        barEl.style.transform = `scaleX(${ratio.toFixed(4)})`;
+      }
+      if (labelEl) {
+        const secs = Math.ceil(remainMs / 1000);
+        labelEl.textContent = secs > 0 ? `Expires in ${secs}s` : 'Rotating code…';
+      }
+      if (remainMs <= 0) {
+        stopped = true;
+        if (typeof onExpire === 'function') onExpire();
+        return;
+      }
+      rafId = window.requestAnimationFrame(tick);
+    }
+
+    rafId = window.requestAnimationFrame(tick);
+    return function stop() {
+      stopped = true;
+      window.cancelAnimationFrame(rafId);
+    };
+  }
+
+  // Mark document motion-ready only when JS loads successfully.
+  document.documentElement.classList.add('sd-motion-ready');
+
+  window.SDMotion = {
+    initReveals,
+    refreshReveals,
+    staggerChildren,
+    animateNumber,
+    startCountdown,
+    prefersReduced,
+  };
+
+  document.addEventListener('DOMContentLoaded', () => {
+    initReveals(document);
+    watchHiddenToggles();
+  });
+})();

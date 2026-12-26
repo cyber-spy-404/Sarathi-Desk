@@ -1,0 +1,381 @@
+'use strict';
+
+const { test, expect } = require('@playwright/test');
+const { createTestServer } = require('../helpers');
+
+test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
+  let srv;
+
+  test.beforeEach(async () => {
+    srv = await createTestServer({
+      ENABLE_RATE_LIMIT_IN_TEST: '1',
+      RATE_LIMIT_GLOBAL_MAX: '500',
+      RATE_LIMIT_AUTH_MAX: '100',
+      RATE_LIMIT_AUTH_IDENTIFIER_MAX: '100',
+      RATE_LIMIT_QR_CHALLENGE_MAX: '100',
+      RATE_LIMIT_QR_ACTION_MAX: '100',
+      RATE_LIMIT_QR_STATUS_MAX: '200',
+      RATE_LIMIT_WRITE_MAX: '100',
+      RATE_LIMIT_ADMIN_MAX: '300',
+    });
+  });
+
+  test.afterEach(async () => {
+    if (srv) await srv.close();
+    srv = null;
+  });
+
+  test('OWASP A05: Security headers, strict CSP, and blocked sensitive file exposure', async ({ request, page }) => {
+    const res = await request.get(`${srv.baseUrl}/`);
+    expect(res.status()).toBe(200);
+    const headers = res.headers();
+    expect(headers['content-security-policy']).toContain("script-src 'self'");
+    expect(headers['content-security-policy']).toContain("frame-ancestors 'none'");
+    expect(headers['content-security-policy']).toContain("object-src 'none'");
+    expect(headers['x-frame-options']).toBe('DENY');
+    expect(headers['x-content-type-options']).toBe('nosniff');
+    expect(headers['permissions-policy']).toBeTruthy();
+    expect(headers['referrer-policy']).toBe('same-origin');
+
+    const apiRes = await request.get(`${srv.baseUrl}/api/config`);
+    expect(apiRes.headers()['cache-control']).toBe('no-store');
+    expect(apiRes.headers()['x-ratelimit-limit']).toBeTruthy();
+
+    // Sensitive files and traversal attempts must never leak
+    const sensitivePaths = [
+      '/.env',
+      '/.env.example',
+      '/data/sarathidesk.db',
+      '/data/.secrets.json',
+      '/src/config.js',
+      '/package.json',
+      '/tests/security.test.js',
+      '/%2e%2e/.env',
+      '/css/../../package.json',
+    ];
+    for (const p of sensitivePaths) {
+      const probe = await request.get(`${srv.baseUrl}${p}`);
+      expect(probe.status(), `Expected 404/400 for ${p}`).toBeGreaterThanOrEqual(400);
+      expect(probe.status(), `Expected not 200 for ${p}`).not.toBe(200);
+    }
+
+    // Zero console errors or CSP violations on initial load
+    const errors = [];
+    page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`);
+    });
+    await page.goto(srv.baseUrl, { waitUntil: 'networkidle' });
+    await expect(page.getByText('₹100.00').first()).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test('OWASP A03: Stored/DOM XSS payloads neutralized across user portal, admin console & qr-approve', async ({ browser }) => {
+    const xssName = `<img src=x onerror="window.__xss=1">`;
+    const xssReason = `<script>window.__xss=2</script><svg onload="window.__xss=3">`;
+
+    const userCtx = await browser.newContext();
+    const adminCtx = await browser.newContext();
+    const userPage = await userCtx.newPage();
+    const adminPage = await adminCtx.newPage();
+
+    const errors = [];
+    for (const p of [userPage, adminPage]) {
+      p.on('pageerror', (err) => errors.push(err.message));
+      p.on('console', (m) => {
+        if (m.type() === 'error') errors.push(m.text());
+      });
+    }
+
+    // Register user with XSS payload as Full Name
+    await userPage.goto(srv.baseUrl);
+    await userPage.getByRole('tab', { name: 'Register' }).click();
+    await userPage.getByLabel('Full Name').fill(xssName);
+    await userPage.getByLabel('Email', { exact: true }).fill('xss@test.local');
+    await userPage.getByLabel('Mobile (10 digits)').fill('9876511111');
+    await userPage.getByLabel('Create Password').fill('StrongPass!123');
+    await userPage.getByRole('button', { name: 'Create Account' }).click();
+
+    await expect(userPage.getByRole('heading', { name: /Welcome,/ })).toContainText(xssName);
+    expect(await userPage.evaluate(() => window.__xss)).toBeUndefined();
+
+    // Create ₹500 wallet top-up + submit UTR (every order deducts from wallet balance)
+    await userPage.getByRole('tab', { name: 'Wallet / Add Money' }).click();
+    await userPage.getByRole('button', { name: '₹500', exact: true }).click();
+    await userPage.getByRole('button', { name: 'Generate UPI QR & Add Money' }).click();
+    await expect(userPage.getByRole('dialog')).toBeVisible();
+    await userPage.getByLabel(/Enter UPI UTR/).fill('456789012345');
+    await userPage.getByRole('button', { name: 'Submit UTR for Admin Verification' }).click();
+    await expect(userPage.getByText('UTR Submitted').first()).toBeVisible();
+
+    // Admin signs in, switches to Wallet Top-ups, sees escaped XSS Name, rejects with XSS reason
+    await adminPage.goto(`${srv.baseUrl}/admin`);
+    await adminPage.getByLabel('Admin Email or Mobile').fill('admin@test.local');
+    await adminPage.getByLabel('Password', { exact: true }).fill('StrongAdminPassword!123');
+    await adminPage.getByRole('button', { name: 'Sign In to Admin Console' }).click();
+    await adminPage.getByRole('tab', { name: /Wallet Top-ups/ }).click();
+    await expect(adminPage.getByText(xssName).first()).toBeVisible();
+    expect(await adminPage.evaluate(() => window.__xss)).toBeUndefined();
+
+    await adminPage.getByRole('button', { name: 'Reject', exact: true }).click();
+    await adminPage.getByPlaceholder(/Explain why this UTR/).fill(xssReason);
+    await adminPage.getByRole('button', { name: 'Reject Payment' }).click();
+    await expect(adminPage.getByText(xssReason).first()).toBeVisible();
+    expect(await adminPage.evaluate(() => window.__xss)).toBeUndefined();
+
+    // User reloads and opens Wallet / Add Money -> XSS reject reason renders strictly as literal text
+    await userPage.reload();
+    await userPage.getByRole('tab', { name: 'Wallet / Add Money' }).click();
+    await expect(userPage.getByText(xssReason)).toBeVisible();
+    expect(await userPage.evaluate(() => window.__xss)).toBeUndefined();
+
+    // DOM XSS check on qr-approve.html query param
+    await userPage.goto(`${srv.baseUrl}/qr-approve.html?token=${encodeURIComponent('"><img src=x onerror="window.__xss=5">')}`);
+    await expect(userPage.getByRole('heading', { name: 'Cannot verify QR code' })).toBeVisible();
+    expect(await userPage.evaluate(() => window.__xss)).toBeUndefined();
+
+    // Verify no CSP/runtime console errors leaked from app
+    expect(errors.filter((e) => !/400|Bad Request/i.test(e))).toEqual([]);
+    await userCtx.close();
+    await adminCtx.close();
+  });
+
+  test('OWASP A01/A07: HttpOnly cookie, zero localStorage tokens, CSRF block, QR login E2E + single-use replay block', async ({ browser }) => {
+    const phoneCtx = await browser.newContext();
+    const desktopCtx = await browser.newContext();
+    const phonePage = await phoneCtx.newPage();
+    const desktopPage = await desktopCtx.newPage();
+
+    // Phone registers & verifies cookies/storage hygiene
+    await phonePage.goto(srv.baseUrl);
+    await phonePage.getByRole('tab', { name: 'Register' }).click();
+    await phonePage.getByLabel('Full Name').fill('QR Tester');
+    await phonePage.getByLabel('Email', { exact: true }).fill('qruser@test.local');
+    await phonePage.getByLabel('Mobile (10 digits)').fill('9876522222');
+    await phonePage.getByLabel('Create Password').fill('StrongPass!123');
+    await phonePage.getByRole('button', { name: 'Create Account' }).click();
+    await expect(phonePage.getByRole('heading', { name: 'Welcome, QR Tester' })).toBeVisible();
+
+    const cookies = await phoneCtx.cookies();
+    const sessionCookie = cookies.find((c) => c.name === 'll_session');
+    expect(sessionCookie).toBeTruthy();
+    expect(sessionCookie.httpOnly).toBe(true);
+    expect(sessionCookie.sameSite).toBe('Lax');
+
+    // Session token must NOT be visible in document.cookie or localStorage
+    const storageCheck = await phonePage.evaluate(() => ({
+      docCookie: document.cookie,
+      lsKeys: Object.keys(localStorage),
+    }));
+    expect(storageCheck.docCookie).not.toContain('ll_session');
+    expect(storageCheck.lsKeys.filter((k) => k !== 'sarathidesk_theme')).toEqual([]);
+
+    // Missing CSRF token blocked via browser fetch (403) & admin endpoint blocked (403)
+    const checks = await phonePage.evaluate(async () => {
+      const noCsrf = await fetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ application_id: '1122334455', dob: '15/08/1998', password: 'AB12CD', state: 'Delhi' }),
+      });
+      const adm = await fetch('/api/admin/overview');
+      return { noCsrf: noCsrf.status, adm: adm.status };
+    });
+    expect(checks.noCsrf).toBe(403);
+    expect(checks.adm).toBe(403);
+
+    // Regular user CANNOT access /admin HTML or /js/admin.js in browser (receives HTTP 403 Access Denied)
+    const userAdmResp = await phonePage.goto(`${srv.baseUrl}/admin`);
+    expect(userAdmResp.status()).toBe(403);
+    await expect(phonePage.getByRole('heading', { name: 'Access Denied' })).toBeVisible();
+    const userAdmJs = await phonePage.evaluate(async () => (await fetch('/js/admin.js')).status);
+    expect(userAdmJs).toBe(403);
+
+    // Desktop requests rotating QR login challenge (SVG vector QR)
+    await desktopPage.goto(srv.baseUrl);
+    await desktopPage.getByRole('tab', { name: 'QR Login' }).click();
+    const openLink = desktopPage.locator('#qrOpenLink');
+    await expect(openLink).toBeVisible();
+    const qrSrc = await desktopPage.locator('#qrLoginImg').getAttribute('src');
+    expect(qrSrc).toMatch(/^data:image\/svg\+xml;base64,/);
+    const desktopCode = (await desktopPage.locator('#qrMatchCode').textContent()).trim();
+    const approveHref = await openLink.getAttribute('href');
+    expect(desktopCode).toMatch(/^\d{4}$/);
+
+    // Phone opens QR approval link, sees matching 4-digit code, approves login
+    await phonePage.goto(approveHref);
+    await expect(phonePage.locator('#approveMatchCode')).toHaveText(desktopCode);
+    await phonePage.getByRole('button', { name: 'Approve Login' }).click();
+    await expect(phonePage.getByRole('heading', { name: 'Login Approved' })).toBeVisible();
+
+    // Desktop automatically consumes challenge and logs in!
+    await expect(desktopPage.getByRole('heading', { name: 'Welcome, QR Tester' })).toBeVisible({ timeout: 10000 });
+
+    // Replaying the same approval link is rejected
+    await phonePage.goto(approveHref);
+    await expect(phonePage.getByRole('heading', { name: 'Cannot verify QR code' })).toBeVisible();
+
+    await phoneCtx.close();
+    await desktopCtx.close();
+  });
+
+  test('OWASP A04: Wallet min ₹500 (mdaswifrezasarkar@oksbi), debit formatting, guard.js, mobile overflow & IDOR', async ({ browser }) => {
+    const userACtx = await browser.newContext();
+    const userBCtx = await browser.newContext();
+    const adminCtx = await browser.newContext();
+    const pageA = await userACtx.newPage();
+    const pageB = await userBCtx.newPage();
+    const pageAdm = await adminCtx.newPage();
+
+    // User A registers
+    await pageA.goto(srv.baseUrl);
+    await pageA.getByRole('tab', { name: 'Register' }).click();
+    await pageA.getByLabel('Full Name').fill('Wallet E2E');
+    await pageA.getByLabel('Email', { exact: true }).fill('wallete2e@test.local');
+    await pageA.getByLabel('Mobile (10 digits)').fill('9876533333');
+    await pageA.getByLabel('Create Password').fill('StrongPass!123');
+    await pageA.getByRole('button', { name: 'Create Account' }).click();
+    await expect(pageA.getByRole('heading', { name: 'Welcome, Wallet E2E' })).toBeVisible();
+
+    // guard.js honors DEVTOOLS_GUARD_ENABLED (currently temporarily false per user request)
+    const fsGuard = require('node:fs');
+    const guardSource = fsGuard.readFileSync(require('node:path').join(__dirname, '..', '..', 'public', 'js', 'guard.js'), 'utf8');
+    const guardActive = !/DEVTOOLS_GUARD_ENABLED\s*=\s*false/.test(guardSource);
+    const guardChecks = await pageA.evaluate(() => {
+      const f12 = new KeyboardEvent('keydown', { key: 'F12', cancelable: true, bubbles: true });
+      document.dispatchEvent(f12);
+      const bodyCtx = new MouseEvent('contextmenu', { cancelable: true, bubbles: true });
+      document.body.dispatchEvent(bodyCtx);
+      const inp = document.getElementById('orderSearchInput');
+      const inpCtx = new MouseEvent('contextmenu', { cancelable: true, bubbles: true });
+      inp.dispatchEvent(inpCtx);
+      return { f12Blocked: f12.defaultPrevented, bodyCtxBlocked: bodyCtx.defaultPrevented, inputCtxAllowed: !inpCtx.defaultPrevented };
+    });
+    expect(guardChecks).toEqual({
+      f12Blocked: guardActive,
+      bodyCtxBlocked: guardActive,
+      inputCtxAllowed: true,
+    });
+
+    // Wallet min ₹500 + UPI mdaswifrezasarkar@oksbi
+    await pageA.getByRole('tab', { name: 'Wallet / Add Money' }).click();
+    await expect(pageA.locator('#walletUpiBadge')).toHaveText('mdaswifrezasarkar@oksbi');
+    await pageA.getByLabel('Amount to Add (₹) *').fill('300');
+    await pageA.getByRole('button', { name: 'Generate UPI QR & Add Money' }).click();
+    await expect(pageA.getByText('Minimum amount to add to wallet is ₹500.00.')).toBeVisible();
+
+    await pageA.getByRole('button', { name: '₹500', exact: true }).click();
+    await pageA.getByRole('button', { name: 'Generate UPI QR & Add Money' }).click();
+    await expect(pageA.getByRole('dialog')).toContainText('mdaswifrezasarkar@oksbi');
+    await pageA.getByLabel(/Enter UPI UTR/).fill('712345678901');
+    await pageA.getByRole('button', { name: 'Submit UTR for Admin Verification' }).click();
+    await expect(pageA.getByText('UTR Submitted').first()).toBeVisible();
+
+    // Admin approves ₹500 top-up
+    await pageAdm.goto(`${srv.baseUrl}/admin`);
+    await pageAdm.getByLabel('Admin Email or Mobile').fill('admin@test.local');
+    await pageAdm.getByLabel('Password', { exact: true }).fill('StrongAdminPassword!123');
+    await pageAdm.getByRole('button', { name: 'Sign In to Admin Console' }).click();
+    await pageAdm.getByRole('tab', { name: /Wallet Top-ups/ }).click();
+    await pageAdm.getByRole('button', { name: 'Approve & Credit' }).click();
+    await expect(pageAdm.getByText('Paid & Verified').first()).toBeVisible();
+
+    // User A creates LL order -> ₹100.00 deducted instantly from wallet (no QR modal!) -> balance ₹400.00 and "-₹100.00" formatted cleanly!
+    await pageA.reload();
+    await expect(pageA.locator('#headerWalletBalance')).toHaveText('₹500.00');
+    await pageA.getByRole('tab', { name: 'New LL Exam Order' }).click();
+    await pageA.getByLabel('Application Number *').fill('9090808070');
+    await pageA.getByLabel('Date of Birth *').fill('15081998');
+    await pageA.getByLabel('LL Test Password (from SMS) *').fill('mn45pq');
+    await pageA.getByRole('button', { name: 'Pay ₹100.00 from Wallet & Submit' }).click();
+    await expect(pageA.locator('#headerWalletBalance')).toHaveText('₹400.00');
+
+    await pageA.getByRole('tab', { name: 'Wallet / Add Money' }).click();
+    await expect(pageA.getByText('-₹100.00')).toBeVisible();
+
+    // Responsive check: zero document horizontal overflow at mobile 390x844
+    await pageA.setViewportSize({ width: 390, height: 844 });
+    const mobileOverflow = await pageA.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+    expect(mobileOverflow).toBe(false);
+
+    // Verify Homepage shows ONLY the 6 Hot Services (no full Service Categories accordion on home)
+    await expect(pageA.locator('#featuredServicesGrid .hot-card')).toHaveCount(6);
+    await expect(pageA.locator('#serviceCategoriesList')).toHaveCount(0);
+    await expect(pageA.locator('#featuredServicesGrid')).toContainText('LL Exam Pass');
+    await expect(pageA.locator('#featuredServicesGrid')).toContainText('Voter Card Mobile Link');
+    await expect(pageA.locator('#featuredServicesGrid')).toContainText('Vehicle RC PDF S1 (HD)');
+    await expect(pageA.locator('#featuredServicesGrid')).toContainText('Driving Licence PDF S1');
+    await expect(pageA.locator('#featuredServicesGrid')).toContainText('PUC Certificate (OTP Assisted)');
+    await expect(pageA.locator('#featuredServicesGrid')).toContainText('Traffic / RTO Challan');
+    await expect(pageA.locator('#featuredServicesGrid')).not.toContainText('Traffic / RTO Challan Clearance');
+
+    // Open slide-over All-Services Navbar Drawer on mobile (390x844) -> verify all 22 categories & expand Vehicle inline
+    await pageA.locator('#navDrawerToggle').click();
+    await expect(pageA.locator('#sdNavDrawer')).toBeVisible();
+    await expect(pageA.locator('#sdNavDrawer .nav-drawer-group')).toHaveCount(22);
+    await pageA.locator('#sdNavDrawer').getByRole('button', { name: /^Vehicle\b/ }).click();
+    await expect(pageA.locator('#drawerCat-vehicle')).toBeVisible();
+    const expandedMobOverflow = await pageA.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+    expect(expandedMobOverflow).toBe(false);
+
+    // Navigate directly from navbar drawer sub-service to dedicated page (/services/rc-details-s7)
+    await pageA.setViewportSize({ width: 1440, height: 900 });
+    await pageA.locator('#drawerCat-vehicle').getByRole('link', { name: /Vehicle RC Details S1/ }).click();
+    await expect(pageA).toHaveURL(/\/services\/rc-details-s7$/);
+    await expect(pageA.getByRole('heading', { name: 'Vehicle RC Details S1' })).toBeVisible();
+    await expect(pageA.locator('#svcStatusSection')).toBeVisible();
+    await pageA.getByLabel('Vehicle Number *').fill('DL01AB1234');
+    await pageA.getByRole('button', { name: /Pay ₹10\.00 from Wallet & Run/ }).click();
+    await expect(pageA.locator('#svcResultCard')).toContainText('VERIFIED');
+    await expect(pageA.locator('#svcStatApproved')).toHaveText('1');
+    await expect(pageA.locator('#svcAuditCard')).toContainText('EXECUTED');
+    await expect(pageA.locator('#svcHeaderWalletBalance')).toHaveText('₹390.00');
+
+    // Cross-user IDOR check from User B browser context
+    await pageB.goto(srv.baseUrl);
+    await pageB.getByRole('tab', { name: 'Register' }).click();
+    await pageB.getByLabel('Full Name').fill('Other User');
+    await pageB.getByLabel('Email', { exact: true }).fill('otherb@test.local');
+    await pageB.getByLabel('Mobile (10 digits)').fill('9876544444');
+    await pageB.getByLabel('Create Password').fill('StrongPass!123');
+    await pageB.getByRole('button', { name: 'Create Account' }).click();
+    await expect(pageB.getByRole('heading', { name: 'Welcome, Other User' })).toBeVisible();
+
+    const idor = await pageB.evaluate(async () => {
+      const ord = await fetch('/api/orders/1');
+      const shot = await fetch('/api/orders/1/screenshot');
+      const topup = await fetch('/api/wallet/topups/1/payment-qr');
+      return { ord: ord.status, shot: shot.status, topup: topup.status };
+    });
+    expect(idor).toEqual({ ord: 404, shot: 403, topup: 404 });
+
+    await userACtx.close();
+    await userBCtx.close();
+    await adminCtx.close();
+  });
+
+  test('OWASP A07: Live rate-limiting blocks login brute-force bursts with HTTP 429', async () => {
+    const strictSrv = await createTestServer({
+      ENABLE_RATE_LIMIT_IN_TEST: '1',
+      RATE_LIMIT_GLOBAL_MAX: '50',
+      RATE_LIMIT_AUTH_MAX: '3',
+      RATE_LIMIT_AUTH_IDENTIFIER_MAX: '3',
+    });
+    try {
+      const statuses = [];
+      let retryAfter = null;
+      for (let i = 0; i < 4; i++) {
+        const res = await fetch(`${strictSrv.baseUrl}/api/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier: 'nobody@test.local', password: 'WrongPassword1!' }),
+        });
+        statuses.push(res.status);
+        if (res.status === 429) retryAfter = res.headers.get('retry-after');
+      }
+      expect(statuses).toEqual([401, 401, 401, 429]);
+      expect(Number(retryAfter)).toBeGreaterThanOrEqual(1);
+    } finally {
+      await strictSrv.close();
+    }
+  });
+});

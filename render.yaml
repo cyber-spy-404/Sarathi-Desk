@@ -1,0 +1,51 @@
+# Render Blueprint — single persistent Node 24 container + 5 GB disk at /app/data.
+# Set all sync: false secret values in Render Dashboard -> Environment.
+services:
+  - type: web
+    name: sarathidesk
+    runtime: docker
+    plan: starter
+    region: singapore
+    healthCheckPath: /api/health
+    autoDeploy: true
+    disk:
+      name: sarathidesk-data
+      mountPath: /app/data
+      sizeGB: 5
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3000"
+      - key: DATA_DIR
+        value: /app/data
+      - key: TRUST_PROXY
+        value: "1"
+      - key: APP_BASE_URL
+        sync: false
+      - key: APP_SECRET
+        sync: false
+      - key: QR_SIGNING_SECRET
+        sync: false
+      - key: DATA_ENCRYPTION_KEY
+        sync: false
+      - key: PRIMEAPI_MODE
+        value: live
+      - key: PRIMEAPI_BASE_URL
+        value: https://primeapi.site/public/api/v1
+      - key: PRIMEAPI_API_KEY
+        sync: false
+      - key: PAYMENT_GATEWAY
+        value: builtin
+      - key: DEFAULT_UPI_ID
+        value: mdaswifrezasarkar@oksbi
+      - key: DEFAULT_UPI_PAYEE_NAME
+        value: SarathiDesk Services
+      - key: ADMIN_NAME
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PHONE
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false

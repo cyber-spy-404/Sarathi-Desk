@@ -1,0 +1,446 @@
+/* Hardware-accelerated compositor-only motion system
+ * Strictly animates transform: translate3d(), scale(), rotate(), and opacity.
+ * Aligned with better-ui + fixing-motion-performance + reduced-motion parity.
+ */
+
+@keyframes sd-fade-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sd-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sd-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes sd-tab-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sd-panel-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sd-modal-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes sd-modal-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0) scale(0.98);
+  }
+}
+
+@keyframes sd-toast-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes sd-toast-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0);
+  }
+}
+
+@keyframes sd-shimmer {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+@keyframes sd-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes sd-orb-drift-a {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(-18px, 14px, 0) scale(1.06);
+  }
+}
+
+@keyframes sd-orb-drift-b {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(16px, -12px, 0) scale(1.08);
+  }
+}
+
+@keyframes sd-pulse-ring {
+  0% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  75%,
+  100% {
+    opacity: 0;
+    transform: scale(2.2);
+  }
+}
+
+@keyframes sd-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes sd-drawer-in {
+  from {
+    transform: translate3d(-100%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes sd-drawer-out {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-100%, 0, 0);
+  }
+}
+
+@keyframes sd-card-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* Header gentle entrance */
+.site-header {
+  animation: sd-fade-in 240ms var(--ease-out) both;
+}
+
+/* Ambient Hero Orbs (compositor-only slow drift, zero blur) */
+.portal-hero {
+  animation: sd-fade-up 320ms var(--ease-spring) both;
+}
+
+.portal-hero::before {
+  animation: sd-orb-drift-a 14s ease-in-out infinite alternate;
+}
+
+.portal-hero::after {
+  animation: sd-orb-drift-b 18s ease-in-out infinite alternate;
+}
+
+/* Safe scroll/visibility reveals — only hidden when JS marks document ready */
+.sd-motion-ready [data-animate] {
+  opacity: 0;
+  transform: translate3d(0, 12px, 0);
+  transition-property: opacity, transform;
+  transition-duration: var(--dur-slow);
+  transition-timing-function: var(--ease-spring);
+}
+
+.sd-motion-ready [data-animate='fade'] {
+  transform: none;
+}
+
+.sd-motion-ready [data-animate='scale'] {
+  transform: scale(0.97);
+}
+
+.sd-motion-ready [data-animate='slide-right'] {
+  transform: translate3d(-12px, 0, 0);
+}
+
+.sd-motion-ready [data-animate].is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+/* Staggered child items inside [data-stagger] containers */
+.sd-motion-ready [data-stagger] > * {
+  opacity: 0;
+  transform: translate3d(0, 10px, 0);
+  transition-property: opacity, transform;
+  transition-duration: 280ms;
+  transition-timing-function: var(--ease-spring);
+}
+
+.sd-motion-ready [data-stagger].is-visible > *,
+.sd-motion-ready [data-stagger] > *.is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+/* Dynamic item entrance (categories, sub-services, featured cards, feed rows)
+ * Uses backwards fill (never forwards) so hover/active transform transitions work cleanly after entrance. */
+.sd-stagger-item {
+  animation: sd-card-rise 260ms var(--ease-spring) backwards;
+  animation-delay: min(calc(var(--sd-i, 0) * 32ms), 224ms);
+}
+
+/* Active tab panel crisp cross-fade (180ms fast, non-blocking) */
+[role='tabpanel']:not([hidden]) {
+  animation: sd-tab-in 180ms var(--ease-out) both;
+}
+
+/* Category accordion sub-service expansion uses reversible CSS transitions in components.css */
+
+/* Dynamic notification count pop */
+.hero-bell-count:not([hidden]) {
+  animation: sd-pop-in 220ms var(--ease-spring) both;
+}
+
+/* Subtle pulsing status halo on active info/warn dots (pure transform + opacity) */
+.badge-info .badge-dot,
+.badge-warn .badge-dot {
+  position: relative;
+}
+
+.badge-info .badge-dot::after,
+.badge-warn .badge-dot::after,
+.live-dot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: currentColor;
+  animation: sd-pulse-ring 2.2s var(--ease-out) infinite;
+  pointer-events: none;
+}
+
+/* Loading skeletons & spinner */
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--bg-subtle);
+  border-radius: var(--r-sm);
+}
+
+.skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.44) 50%,
+    transparent 100%
+  );
+  animation: sd-shimmer 1.35s var(--ease-out) infinite;
+}
+
+:root[data-theme='dark'] .skeleton::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(241, 245, 249, 0.08) 50%,
+    transparent 100%
+  );
+}
+
+.spinner {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--r-pill);
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  display: inline-block;
+  animation: sd-spin 650ms linear infinite;
+}
+
+/* QR code crisp reveal on rotation */
+#qrLoginImg:not([hidden]) {
+  animation: sd-pop-in 240ms var(--ease-spring) both;
+}
+
+/* Modal enter & shorter/smaller exit (/better-ui) */
+.modal-backdrop.is-open {
+  animation: sd-fade-in var(--dur-base) var(--ease-out) both;
+}
+
+.modal-backdrop.is-open .modal-dialog {
+  animation: sd-modal-in var(--dur-base) var(--ease-spring) both;
+}
+
+.modal-backdrop.is-closing {
+  animation: sd-fade-out var(--dur-fast) var(--ease-out) both;
+  pointer-events: none;
+}
+
+.modal-backdrop.is-closing .modal-dialog {
+  animation: sd-modal-out var(--dur-fast) var(--ease-out) both;
+}
+
+/* Toast enter & shorter/smaller exit */
+.toast {
+  animation: sd-toast-in var(--dur-base) var(--ease-spring) both;
+}
+
+.toast.is-leaving {
+  animation: sd-toast-out var(--dur-fast) var(--ease-out) both;
+}
+
+/* Hover micro-lifts strictly on hover-capable pointers */
+@media (hover: hover) {
+  .kpi-card {
+    transition-property: transform, border-color, box-shadow;
+    transition-duration: var(--dur-fast);
+    transition-timing-function: var(--ease-out);
+  }
+  .kpi-card:hover {
+    transform: translate3d(0, -2px, 0);
+    box-shadow: var(--shadow-sm);
+  }
+}
+
+/* Subtle bottom nav entry on mobile */
+@media (max-width: 767px) {
+  .bottom-nav:not([hidden]) {
+    animation: sd-fade-up 240ms var(--ease-spring) both;
+  }
+}
+
+/* Strict reduced-motion fallback (opacity cross-fade only, zero transform/scale/drift) */
+@media (prefers-reduced-motion: reduce) {
+  .sd-motion-ready [data-animate],
+  .sd-motion-ready [data-animate].is-visible,
+  .sd-motion-ready [data-stagger] > *,
+  .sd-motion-ready [data-stagger].is-visible > *,
+  .sd-motion-ready [data-stagger] > *.is-visible {
+    opacity: 1;
+    transform: none !important;
+    transition-property: opacity;
+    transition-duration: 120ms;
+  }
+
+  .site-header,
+  .portal-hero,
+  .portal-hero::before,
+  .portal-hero::after,
+  [role='tabpanel']:not([hidden]),
+  .sd-stagger-item,
+  .hero-bell-count:not([hidden]),
+  .badge-info .badge-dot::after,
+  .badge-warn .badge-dot::after,
+  .live-dot::after,
+  .skeleton::after,
+  .spinner,
+  #qrLoginImg:not([hidden]),
+  .modal-backdrop.is-open,
+  .modal-backdrop.is-open .modal-dialog,
+  .modal-backdrop.is-closing,
+  .modal-backdrop.is-closing .modal-dialog,
+  .toast,
+  .toast.is-leaving,
+  .svc-mega-panel,
+  .hero-search-results,
+  .nav-drawer-backdrop,
+  .nav-drawer-panel,
+  .bottom-nav:not([hidden]) {
+    animation: none !important;
+  }
+
+  .badge-info .badge-dot::after,
+  .badge-warn .badge-dot::after,
+  .live-dot::after,
+  .feat-card::after,
+  .subsvc-card::after {
+    display: none;
+  }
+
+  .kpi-card:hover,
+  .feat-card:hover,
+  .feat-card:hover .feat-icon,
+  .subsvc-card:hover,
+  .svc-mega-sub:hover,
+  .cat-trigger:hover .cat-icon-box,
+  .cat-card:not(.is-open) .cat-trigger:hover .cat-chevron,
+  .btn:not(:disabled):active,
+  .dir-pill:not(:disabled):active,
+  .icon-btn:not(:disabled):active,
+  .qa-tile:not(:disabled):active,
+  .preset-chip:not(:disabled):active,
+  .bottom-nav-btn:not(:disabled):active,
+  .hero-bell-btn:not(:disabled):active,
+  .hero-avatar-btn:not(:disabled):active,
+  .wallet-pill-add:not(:disabled):active,
+  .cat-trigger:not(:disabled):active,
+  .feat-card:not(:disabled):active,
+  .notif-item:not(:disabled):active,
+  .desktop-nav-btn:not(:disabled):active,
+  .status-filter-pill:not(:disabled):active,
+  .kpi-status-btn:not(:disabled):active {
+    transform: none !important;
+  }
+}

@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SarathiDesk — LL Exam Pass Portal</title>
+  <meta name="description" content="Submit Learner Licence exam orders at ₹100 with dynamic UPI QR payments, rotating single-use QR login, live status tracking, and verified proof downloads." />
+  <meta property="og:title" content="SarathiDesk — LL Exam Pass Portal" />
+  <meta property="og:description" content="Fast, verified Learner Licence exam order desk with secured QR login and instant status tracking." />
+  <meta property="og:type" content="website" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Ubuntu:ital,wght@0,300;0,400;0,500;0,700;1,300;1,400;1,500;1,700&display=swap" rel="stylesheet" />
+  <script src="/js/theme.js"></script>
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/motion.css" />
+  <link rel="stylesheet" href="/css/components.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="header-left">
+        <button id="navDrawerToggle" type="button" class="icon-btn hamburger-btn" data-nav-drawer-trigger aria-label="Open all services menu" title="All Services Menu">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 6h18M3 12h18M3 18h18"></path>
+          </svg>
+        </button>
+        <a class="brand" href="/">
+          <img class="brand-mark" src="/favicon.svg" alt="" width="34" height="34" />
+          <span>
+            <span class="brand-title">SarathiDesk</span>
+            <span class="brand-sub">LL Exam Order Portal</span>
+          </span>
+        </a>
+      </div>
+      <nav id="desktopNavbar" class="desktop-nav" aria-label="Quick navigation" hidden>
+        <button type="button" class="desktop-nav-btn" data-dnav="home" aria-current="page">Home</button>
+        <button type="button" class="desktop-nav-btn" data-services-menu-trigger>Services ▾</button>
+        <button type="button" class="desktop-nav-btn" data-dnav="new">LL Order</button>
+        <button type="button" class="desktop-nav-btn" data-dnav="orders">
+          Orders <span id="navOrdersCount" class="nav-count" hidden>0</span>
+        </button>
+        <button type="button" class="desktop-nav-btn" data-dnav="wallet">Wallet</button>
+        <button type="button" class="desktop-nav-btn" data-dnav="security">Security</button>
+      </nav>
+      <div class="header-actions">
+        <span id="modeBadge" class="badge badge-info" hidden>
+          <span class="badge-dot" aria-hidden="true"></span>
+          <span id="modeBadgeText">Sandbox</span>
+        </span>
+        <div id="headerWalletPill" class="wallet-pill" hidden>
+          <span id="headerWalletBalance" aria-label="Wallet balance">₹0.00</span>
+          <button id="headerAddMoneyBtn" type="button" class="wallet-pill-add" aria-label="Add money to wallet" title="Add money (min ₹500)">+</button>
+        </div>
+        <button id="headerLogoutBtn" type="button" class="btn btn-ghost btn-sm" hidden>Sign out</button>
+        <button type="button" class="icon-btn" data-theme-toggle aria-label="Switch color theme" title="Switch color theme">
+          <svg class="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg class="icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <!-- Loading State -->
+    <section id="bootLoading" class="card" aria-busy="true">
+      <div class="stack">
+        <div class="skeleton" style="height:28px;width:240px;"></div>
+        <div class="skeleton" style="height:16px;width:62%;"></div>
+        <div class="skeleton" style="height:180px;width:100%;"></div>
+      </div>
+    </section>
+
+    <!-- Unauthenticated Entry + Auth Card -->
+    <section id="authSection" class="auth-shell" hidden>
+      <div data-animate="fade-up">
+        <div class="portal-hero" style="padding-bottom:28px;">
+          <div style="position:relative;z-index:1;">
+            <span class="hero-eyebrow">Verified Learner Licence Service</span>
+            <h1 class="hero-title">Submit your LL Exam order in minutes with verified QR payments.</h1>
+            <p class="hero-lead">
+              Place an order with your SMS application details, pay securely via dynamic UPI QR,
+              and track completion status and proof screenshots in real time.
+            </p>
+          </div>
+        </div>
+
+        <div class="price-callout">
+          <div>
+            <div class="field-label">Standard LL Exam Pass Fee</div>
+            <div class="field-hint">Flat price per application • auto-refunded if rejected upstream</div>
+          </div>
+          <div id="heroPriceAmount" class="price-amount">₹100.00</div>
+        </div>
+
+        <ol class="step-list" data-animate="fade-up" data-stagger>
+          <li class="step-item tile-lavender">
+            <span class="step-num">1</span>
+            <div>
+              <div class="step-title">Sign in with password or rotating QR code</div>
+              <div class="step-text">Approve new desktop logins from an already authenticated phone using a 4-digit verification code.</div>
+            </div>
+          </li>
+          <li class="step-item tile-mint">
+            <span class="step-num">2</span>
+            <div>
+              <div class="step-title">Add money to Wallet (min ₹500) via UPI QR</div>
+              <div class="step-text">Every order deducts automatically from your wallet balance. Duplicate UTRs are blocked across the entire platform.</div>
+            </div>
+          </li>
+          <li class="step-item tile-sky">
+            <span class="step-num">3</span>
+            <div>
+              <div class="step-title">Automatic status tracking &amp; proof download</div>
+              <div class="step-text">Once verified, orders dispatch securely server-side and proof screenshots appear once completed.</div>
+            </div>
+          </li>
+        </ol>
+      </div>
+
+      <div class="card card-accent-top" data-animate="fade-up">
+        <div class="tabs" role="tablist" aria-label="Authentication methods" style="width:100%;justify-content:space-between;margin-bottom:20px;">
+          <button type="button" class="tab-btn" role="tab" id="tabLogin" aria-selected="true" aria-controls="panelLogin" style="flex:1;justify-content:center;">Sign In</button>
+          <button type="button" class="tab-btn" role="tab" id="tabQrLogin" aria-selected="false" aria-controls="panelQrLogin" style="flex:1;justify-content:center;">QR Login</button>
+          <button type="button" class="tab-btn" role="tab" id="tabRegister" aria-selected="false" aria-controls="panelRegister" style="flex:1;justify-content:center;">Register</button>
+        </div>
+
+        <!-- Password Sign In -->
+        <form id="panelLogin" role="tabpanel" aria-labelledby="tabLogin" class="stack" novalidate>
+          <div id="loginBanner" class="banner banner-danger" role="alert" hidden></div>
+          <div class="field">
+            <label class="field-label" for="loginIdentifier">Email or Mobile Number</label>
+            <input id="loginIdentifier" class="input" type="text" autocomplete="username" placeholder="you@example.com or 9876543210" required />
+            <span id="loginIdentifierError" class="field-error" hidden></span>
+          </div>
+          <div class="field">
+            <div class="row-between" style="gap:8px;">
+              <label class="field-label" for="loginPassword">Password</label>
+              <button id="forgotPasswordBtn" type="button" class="section-link" style="font-size:12px;padding:0 4px;">Forgot password?</button>
+            </div>
+            <input id="loginPassword" class="input" type="password" autocomplete="current-password" placeholder="Enter your password" required />
+            <span id="loginPasswordError" class="field-error" hidden></span>
+          </div>
+          <button id="loginSubmitBtn" type="submit" class="btn btn-primary btn-lg btn-block">Sign In</button>
+        </form>
+
+        <!-- Secured Rotating QR Login -->
+        <div id="panelQrLogin" role="tabpanel" aria-labelledby="tabQrLogin" class="qr-panel" hidden>
+          <p class="field-hint">
+            Scan with a phone already signed into SarathiDesk, confirm the 4-digit verification code matches, and tap <strong>Approve</strong>.
+          </p>
+          <div id="qrLoginStatusBanner" class="banner banner-info" style="width:100%;text-align:left;" aria-live="polite">
+            Generating secured one-time QR challenge…
+          </div>
+          <div class="qr-frame-outer">
+            <div class="qr-frame-inner">
+              <img id="qrLoginImg" width="212" height="212" alt="One-time rotating QR code for secure login" hidden />
+              <div id="qrLoginSkeleton" class="skeleton" style="width:100%;height:100%;"></div>
+            </div>
+          </div>
+          <div>
+            <div class="field-hint" style="margin-bottom:4px;">Verification code (check on phone)</div>
+            <div id="qrMatchCode" class="qr-match-code">----</div>
+          </div>
+          <div class="progress-track" aria-hidden="true">
+            <div id="qrProgressFill" class="progress-fill"></div>
+          </div>
+          <div id="qrCountdownLabel" class="field-hint mono">Preparing…</div>
+          <div class="row" style="justify-content:center;width:100%;">
+            <button id="qrRefreshBtn" type="button" class="btn btn-secondary btn-sm">Refresh QR</button>
+            <a id="qrOpenLink" class="btn btn-ghost btn-sm" href="#" target="_blank" rel="noopener noreferrer" hidden>Open approval link</a>
+          </div>
+        </div>
+
+        <!-- Register -->
+        <form id="panelRegister" role="tabpanel" aria-labelledby="tabRegister" class="stack" hidden novalidate>
+          <div id="registerBanner" class="banner banner-danger" role="alert" hidden></div>
+          <div class="field">
+            <label class="field-label" for="regName">Full Name</label>
+            <input id="regName" class="input" type="text" autocomplete="name" placeholder="e.g. Aarav Sharma" required />
+            <span id="regNameError" class="field-error" hidden></span>
+          </div>
+          <div class="form-grid form-grid-2">
+            <div class="field">
+              <label class="field-label" for="regEmail">Email</label>
+              <input id="regEmail" class="input" type="email" autocomplete="email" placeholder="you@example.com" required />
+              <span id="regEmailError" class="field-error" hidden></span>
+            </div>
+            <div class="field">
+              <label class="field-label" for="regPhone">Mobile (10 digits)</label>
+              <input id="regPhone" class="input mono" type="tel" autocomplete="tel" maxlength="13" placeholder="9876543210" required />
+              <span id="regPhoneError" class="field-error" hidden></span>
+            </div>
+          </div>
+          <div class="field">
+            <label class="field-label" for="regPassword">Create Password</label>
+            <input id="regPassword" class="input" type="password" autocomplete="new-password" placeholder="Minimum 8 characters" required />
+            <span id="regPasswordError" class="field-error" hidden></span>
+          </div>
+          <button id="registerSubmitBtn" type="submit" class="btn btn-primary btn-lg btn-block">Create Account</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- Public Hot Services Preview (only 6 Hot Services; all 22 categories live in navbar menu & /services) -->
+    <section id="publicCatalogSection" class="stack" data-animate="fade-up" hidden>
+      <section aria-label="Hot Services">
+        <div class="section-head">
+          <div>
+            <h2 class="section-title">Hot Services</h2>
+            <p class="card-desc" style="margin-top:2px;">Most requested — open the menu (≡) for all 22 categories &amp; 85 sub-services</p>
+          </div>
+          <a class="section-link" href="/services">All Services →</a>
+        </div>
+        <div id="publicFeaturedServicesGrid" class="featured-grid hot-services-grid"></div>
+      </section>
+    </section>
+
+    <!-- Authenticated User Workspace -->
+    <section id="dashboardSection" class="stack" hidden>
+      <!-- Curved Indigo-Blue Hero Header + Floating Pill Search -->
+      <div class="portal-hero-wrap">
+        <div class="portal-hero">
+          <div class="portal-hero-top">
+            <div class="portal-hero-copy">
+              <h1>Welcome, <span id="userGreetingName">User</span></h1>
+              <p class="portal-hero-sub">Have a great day ahead! Place LL Exam orders, top up your wallet, and track verified status updates.</p>
+            </div>
+            <div class="portal-hero-controls">
+              <span id="heroWalletPill" class="hero-wallet-badge">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"></path>
+                  <path d="M3 5v14a2 2 0 0 0 2 2h16v-5"></path>
+                  <path d="M18 12a2 2 0 0 0 0 4h4v-4z"></path>
+                </svg>
+                <span id="heroWalletBalance">₹0.00</span>
+              </span>
+              <button id="heroBellBtn" type="button" class="hero-bell-btn" aria-label="Notifications" title="Notifications">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                  <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+                </svg>
+                <span id="heroBellCount" class="hero-bell-count" hidden>0</span>
+              </button>
+              <button id="heroAvatarBtn" type="button" class="hero-avatar-btn" aria-label="Open account security" title="Account & QR Security">U</button>
+            </div>
+          </div>
+        </div>
+        <div class="hero-search-float">
+          <div class="hero-search-box">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"></circle>
+              <path d="M21 21l-4.35-4.35"></path>
+            </svg>
+            <input id="heroSearchInput" class="hero-search-input" type="search" placeholder="Search 85 services, categories, or order codes…" aria-label="Quick search services and orders" autocomplete="off" />
+          </div>
+          <div id="heroSearchResults" class="hero-search-results" role="listbox" aria-label="Matching services" hidden></div>
+        </div>
+      </div>
+
+      <div id="sandboxNoticeBanner" class="banner banner-info" hidden>
+        <div>
+          <strong>Test Mode Active:</strong> Orders and payments are currently simulated for testing. No live upstream orders are charged.
+        </div>
+      </div>
+
+      <!-- Provider-Synced Application Status Row -->
+      <section aria-label="Application Status" id="appStatusSection" data-animate="fade-up">
+        <div class="section-head">
+          <div>
+            <div class="row" style="gap:8px;align-items:center;">
+              <h2 class="section-title">Application Status</h2>
+              <span class="live-status-pill" aria-label="Live status updates active"><span class="live-dot" aria-hidden="true"></span><span>Live</span></span>
+            </div>
+            <p id="statusSyncMeta" class="card-desc" style="margin-top:2px;">Live counts synced from API provider</p>
+          </div>
+          <button id="syncProviderStatusBtn" type="button" class="btn btn-secondary btn-sm">Sync Status</button>
+        </div>
+        <div class="kpi-grid" data-animate="fade-up" data-stagger>
+          <div class="kpi-card kpi-card-accent">
+            <span class="kpi-label">Wallet Balance</span>
+            <span id="kpiWalletBalance" class="kpi-value">₹0.00</span>
+            <span class="kpi-sub">Min add: <span id="kpiMinTopup" class="mono">₹500.00</span></span>
+          </div>
+          <button type="button" class="kpi-card kpi-status-btn kpi-status-pending" data-status-jump="GROUP_PENDING" aria-pressed="false">
+            <span class="kpi-label">Pending</span>
+            <span id="kpiPendingCount" class="kpi-value">0</span>
+            <span class="kpi-sub">Awaiting review / queue</span>
+          </button>
+          <button type="button" class="kpi-card kpi-status-btn kpi-status-processing" data-status-jump="GROUP_PROCESSING" aria-pressed="false">
+            <span class="kpi-label">Processing</span>
+            <span id="kpiProcessingCount" class="kpi-value">0</span>
+            <span class="kpi-sub">In progress upstream</span>
+          </button>
+          <button type="button" class="kpi-card kpi-status-btn kpi-status-approved" data-status-jump="GROUP_APPROVED" aria-pressed="false">
+            <span class="kpi-label">Approved</span>
+            <span id="kpiApprovedCount" class="kpi-value">0</span>
+            <span class="kpi-sub">Completed / verified</span>
+          </button>
+          <button type="button" class="kpi-card kpi-status-btn kpi-status-rejected" data-status-jump="GROUP_REJECTED" aria-pressed="false">
+            <span class="kpi-label">Rejected</span>
+            <span id="kpiRejectedCount" class="kpi-value">0</span>
+            <span class="kpi-sub">Rejected / refunded</span>
+          </button>
+        </div>
+        <!-- Preserve hidden legacy hooks for scripts/compatibility -->
+        <span id="kpiTotalOrders" hidden>0</span>
+        <span id="kpiActiveOrders" hidden>0</span>
+        <span id="kpiCompletedOrders" hidden>0</span>
+        <span id="kpiExamPrice" hidden>₹100.00</span>
+        <span id="kpiResetPrice" hidden>₹20.00</span>
+      </section>
+
+      <!-- HOT SERVICES GRID (Top 5 only on homepage; rest live in navbar drawer & /services directory) -->
+      <section aria-label="Hot Services" id="featuredServicesSection" data-animate="fade-up">
+        <div class="section-head">
+          <div>
+            <h2 class="section-title">Hot Services</h2>
+            <p class="card-desc" style="margin-top:2px;">LL Exam, Voter Mobile Link, RC PDF, DL PDF &amp; PUC — browse all other services in the menu (≡)</p>
+          </div>
+          <div class="row" style="gap:10px;">
+            <a class="btn btn-secondary btn-sm" href="/services">All Services →</a>
+            <button id="quickNewOrderBtn" type="button" class="section-link">+ New LL Order</button>
+          </div>
+        </div>
+        <div id="featuredServicesGrid" class="featured-grid hot-services-grid"></div>
+      </section>
+
+      <!-- Recent Activity Feed Card (echoes Upcoming Events card from reference) -->
+      <section aria-label="Recent Orders">
+        <div class="section-head">
+          <h2 class="section-title">Recent Orders</h2>
+          <button id="recentViewAllTop" type="button" class="section-link">View All</button>
+        </div>
+        <div id="recentOrdersFeed" class="feed-card"></div>
+      </section>
+
+      <!-- Workspace Tabs -->
+      <div class="tabs" role="tablist" aria-label="Portal sections">
+        <button type="button" class="tab-btn" role="tab" id="dashTabOrders" aria-selected="true" aria-controls="dashPanelOrders">
+          My Orders <span id="ordersTabCount" class="tab-count">0</span>
+        </button>
+        <button type="button" class="tab-btn" role="tab" id="dashTabNew" aria-selected="false" aria-controls="dashPanelNew">
+          New LL Exam Order
+        </button>
+        <button type="button" class="tab-btn" role="tab" id="dashTabWallet" aria-selected="false" aria-controls="dashPanelWallet">
+          Wallet / Add Money
+        </button>
+        <button type="button" class="tab-btn" role="tab" id="dashTabServiceHistory" aria-selected="false" aria-controls="dashPanelServiceHistory">
+          Service History <span id="serviceOrdersTabCount" class="tab-count">0</span>
+        </button>
+        <button type="button" class="tab-btn" role="tab" id="dashTabResets" aria-selected="false" aria-controls="dashPanelResets">
+          Password Resets <span id="resetsTabCount" class="tab-count">0</span>
+        </button>
+        <button type="button" class="tab-btn" role="tab" id="dashTabSecurity" aria-selected="false" aria-controls="dashPanelSecurity">
+          Security &amp; QR Sessions
+        </button>
+      </div>
+
+      <!-- Tab: My Orders -->
+      <div id="dashPanelOrders" role="tabpanel" aria-labelledby="dashTabOrders" class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">My LL Exam Orders</h2>
+            <p class="card-desc">Status is checked automatically every 3 minutes while active. Proof screenshots remain available for 7 days after completion.</p>
+          </div>
+          <button id="reloadOrdersBtn" type="button" class="btn btn-secondary btn-sm">Reload List</button>
+        </div>
+        <div id="ordersFilterBar" class="status-filter-bar" role="group" aria-label="Filter LL Exam orders by status">
+          <button type="button" class="status-filter-pill is-active" data-order-filter-pill="" aria-pressed="true">All <span class="status-pill-count" id="orderPillAll">0</span></button>
+          <button type="button" class="status-filter-pill" data-order-filter-pill="GROUP_PENDING" data-tone="pending" aria-pressed="false">Pending <span class="status-pill-count" id="orderPillPending">0</span></button>
+          <button type="button" class="status-filter-pill" data-order-filter-pill="GROUP_PROCESSING" data-tone="processing" aria-pressed="false">Processing <span class="status-pill-count" id="orderPillProcessing">0</span></button>
+          <button type="button" class="status-filter-pill" data-order-filter-pill="GROUP_APPROVED" data-tone="approved" aria-pressed="false">Approved <span class="status-pill-count" id="orderPillApproved">0</span></button>
+          <button type="button" class="status-filter-pill" data-order-filter-pill="GROUP_REJECTED" data-tone="rejected" aria-pressed="false">Rejected <span class="status-pill-count" id="orderPillRejected">0</span></button>
+        </div>
+        <div class="table-toolbar">
+          <input id="orderSearchInput" class="input table-search" type="search" placeholder="Search order code, application no., UTR, or PrimeAPI ID…" aria-label="Search orders" />
+          <select id="orderStatusFilter" class="select" style="max-width:220px;" aria-label="Filter by status">
+            <option value="">All statuses</option>
+            <option value="GROUP_PENDING">All Pending (Queue / Review)</option>
+            <option value="GROUP_PROCESSING">Processing</option>
+            <option value="GROUP_APPROVED">Approved / Completed</option>
+            <option value="GROUP_REJECTED">All Rejected / Failed</option>
+            <option value="AWAITING_PAYMENT">Awaiting Payment</option>
+            <option value="PAYMENT_SUBMITTED">Payment Under Review</option>
+            <option value="PAYMENT_REJECTED">Payment Rejected</option>
+            <option value="PENDING">Pending (Queued Only)</option>
+            <option value="PROCESSING">Processing (Exact)</option>
+            <option value="COMPLETED">Completed (Exact)</option>
+            <option value="REJECTED">Rejected (Exact)</option>
+          </select>
+        </div>
+        <div id="ordersTableContainer"></div>
+      </div>
+
+      <!-- Tab: New LL Exam Order -->
+      <div id="dashPanelNew" role="tabpanel" aria-labelledby="dashTabNew" class="card" hidden>
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">New LL Exam Pass Order</h2>
+            <p class="card-desc">Enter the applicant details exactly as received by SMS from Sarathi Parivahan. <strong id="formFeeLabel">₹100.00</strong> will be deducted automatically from your wallet balance.</p>
+          </div>
+          <span class="badge badge-info">
+            <span class="badge-dot" aria-hidden="true"></span>
+            Fee: <span id="formFeeBadge" class="mono">₹100.00</span>
+          </span>
+        </div>
+
+        <form id="newOrderForm" class="stack" novalidate>
+          <div id="newOrderBanner" class="banner banner-danger" role="alert" hidden></div>
+
+          <div class="form-grid form-grid-2">
+            <div class="field">
+              <label class="field-label" for="llAppId">Application Number *</label>
+              <input id="llAppId" class="input mono" type="text" inputmode="numeric" maxlength="18" autocomplete="off" placeholder="e.g. 5368219526" required />
+              <span class="field-hint">8 to 16 digits from the Sarathi SMS.</span>
+              <span id="llAppIdError" class="field-error" hidden></span>
+            </div>
+
+            <div class="field">
+              <label class="field-label" for="llDob">Date of Birth *</label>
+              <input id="llDob" class="input mono" type="text" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="DD/MM/YYYY" required />
+              <span class="field-hint">Applicant must be at least 16 years old.</span>
+              <span id="llDobError" class="field-error" hidden></span>
+            </div>
+          </div>
+
+          <div class="form-grid form-grid-2">
+            <div class="field">
+              <label class="field-label" for="llPassword">LL Test Password (from SMS) *</label>
+              <input id="llPassword" class="input mono" type="text" maxlength="12" autocomplete="off" placeholder="e.g. AB12CD" required />
+              <span class="field-hint">Exactly 6 letters/digits (stored encrypted at rest).</span>
+              <span id="llPasswordError" class="field-error" hidden></span>
+            </div>
+
+            <div class="field">
+              <label class="field-label" for="llState">State / Union Territory *</label>
+              <select id="llState" class="select" required></select>
+              <span class="field-hint">Must match the application's registered state.</span>
+              <span id="llStateError" class="field-error" hidden></span>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="llPhoto">Live Photo (optional — JPG or PNG)</label>
+            <div class="file-drop">
+              <img id="llPhotoPreview" class="photo-preview" alt="Selected applicant photo preview" hidden />
+              <div class="stack" style="gap:6px;flex:1;min-width:200px;">
+                <input id="llPhoto" type="file" accept="image/jpeg,image/png" />
+                <span id="llPhotoMeta" class="field-hint">Helps the face check pass. Max 15 MB selected (compressed automatically to ≤1.5 MB JPEG).</span>
+                <div class="checklist-pills" aria-label="Photo guidelines">
+                  <span class="check-pill">Taken now</span>
+                  <span class="check-pill">Face centered</span>
+                  <span class="check-pill">Plain background</span>
+                  <span class="check-pill">Light smile</span>
+                  <span class="check-pill">No filters</span>
+                  <span class="check-pill">Not photo of a photo</span>
+                </div>
+              </div>
+              <button id="llPhotoClearBtn" type="button" class="btn btn-ghost btn-sm" hidden>Remove</button>
+            </div>
+            <span id="llPhotoError" class="field-error" hidden></span>
+          </div>
+
+          <div class="banner banner-warn">
+            <div>Details cannot be edited after payment is approved and sent to PrimeAPI. Please double-check Application Number, DOB, SMS Password, and State.</div>
+          </div>
+
+          <div class="row-between">
+            <span class="field-hint">Deducted from Wallet balance: <strong id="formFeeSummary" class="mono">₹100.00</strong></span>
+            <button id="newOrderSubmitBtn" type="submit" class="btn btn-primary btn-lg">Pay ₹100.00 from Wallet &amp; Submit</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Tab: Wallet / Add Money via UPI QR (Min ₹500) -->
+      <div id="dashPanelWallet" role="tabpanel" aria-labelledby="dashTabWallet" class="stack" hidden>
+        <div class="card card-accent-top">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Add Money to Wallet</h2>
+              <p class="card-desc">Scan a dynamic UPI QR code (minimum <strong id="walletMinLabel" class="mono">₹500.00</strong>) and submit your UTR. Once approved by admin, your wallet balance updates immediately for instant LL Exam order checkout.</p>
+            </div>
+            <span class="badge badge-info">
+              <span class="badge-dot" aria-hidden="true"></span>
+              UPI: <span id="walletUpiBadge" class="mono">mdaswifrezasarkar@oksbi</span>
+            </span>
+          </div>
+
+          <div class="settings-split">
+            <form id="walletTopupForm" class="stack" novalidate>
+              <div id="walletTopupBanner" class="banner banner-danger" role="alert" hidden></div>
+              <div class="field">
+                <label class="field-label" for="walletAmountInput">Amount to Add (₹) *</label>
+                <input id="walletAmountInput" class="input mono" type="number" inputmode="decimal" min="500" max="100000" step="1" value="500" required />
+                <span class="field-hint">Minimum top-up is <strong id="walletMinHint" class="mono">₹500.00</strong>. Maximum single top-up is ₹1,00,000.00.</span>
+                <span id="walletAmountInputError" class="field-error" hidden></span>
+              </div>
+              <div class="preset-chips" role="group" aria-label="Quick amount presets">
+                <button type="button" class="preset-chip" data-topup-preset="500">₹500</button>
+                <button type="button" class="preset-chip" data-topup-preset="1000">₹1,000</button>
+                <button type="button" class="preset-chip" data-topup-preset="2000">₹2,000</button>
+                <button type="button" class="preset-chip" data-topup-preset="5000">₹5,000</button>
+              </div>
+              <div>
+                <button id="walletTopupSubmitBtn" type="submit" class="btn btn-primary btn-lg">Generate UPI QR &amp; Add Money</button>
+              </div>
+            </form>
+
+            <div class="card-subtle kv-list">
+              <span class="kv-key">Available Balance</span>
+              <span id="walletCardBalance" class="kv-val mono">₹0.00</span>
+              <span class="kv-key">Minimum Add</span>
+              <span id="walletCardMin" class="kv-val mono">₹500.00</span>
+              <span class="kv-key">UPI ID</span>
+              <span id="walletCardUpi" class="kv-val mono">mdaswifrezasarkar@oksbi</span>
+              <span class="kv-key">Payee Name</span>
+              <span id="walletCardPayee" class="kv-val">SarathiDesk Services</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Top-up Requests</h2>
+              <p class="card-desc">Track your UPI QR wallet funding requests and resubmit rejected UTRs if needed.</p>
+            </div>
+          </div>
+          <div id="walletTopupsContainer"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Wallet Ledger</h2>
+              <p class="card-desc">Immutable record of every wallet credit, order payment, and refund.</p>
+            </div>
+          </div>
+          <div id="walletTxContainer"></div>
+        </div>
+      </div>
+
+      <!-- Tab: Service History -->
+      <div id="dashPanelServiceHistory" role="tabpanel" aria-labelledby="dashTabServiceHistory" class="card" hidden>
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Quick Service History</h2>
+            <p class="card-desc">Every Aadhaar, PAN, Vehicle, Voter, Bank, Ration, UPI, UAN, GST, PDF, and OTP run — live updated every 15s.</p>
+          </div>
+          <span class="live-status-pill" aria-hidden="true"><span class="live-dot"></span><span>Live</span></span>
+        </div>
+        <div id="svcOrdersFilterBar" class="status-filter-bar" role="group" aria-label="Filter quick service history by status">
+          <button type="button" class="status-filter-pill is-active" data-svc-history-pill="ALL" aria-pressed="true">All <span class="status-pill-count" id="svcHistPillAll">0</span></button>
+          <button type="button" class="status-filter-pill" data-svc-history-pill="GROUP_PENDING" data-tone="pending" aria-pressed="false">Pending <span class="status-pill-count" id="svcHistPillPending">0</span></button>
+          <button type="button" class="status-filter-pill" data-svc-history-pill="GROUP_PROCESSING" data-tone="processing" aria-pressed="false">Processing <span class="status-pill-count" id="svcHistPillProcessing">0</span></button>
+          <button type="button" class="status-filter-pill" data-svc-history-pill="GROUP_APPROVED" data-tone="approved" aria-pressed="false">Approved <span class="status-pill-count" id="svcHistPillApproved">0</span></button>
+          <button type="button" class="status-filter-pill" data-svc-history-pill="GROUP_REJECTED" data-tone="rejected" aria-pressed="false">Rejected <span class="status-pill-count" id="svcHistPillRejected">0</span></button>
+        </div>
+        <div id="serviceOrdersTableContainer"></div>
+      </div>
+
+      <!-- Tab: Password Resets -->
+      <div id="dashPanelResets" role="tabpanel" aria-labelledby="dashTabResets" class="card" hidden>
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">LL Password Reset Requests</h2>
+            <p class="card-desc">Resends the LL test password SMS to the applicant's registered mobile number (allowed once per application per day IST while order is PENDING or PROCESSING).</p>
+          </div>
+        </div>
+        <div id="resetsTableContainer"></div>
+      </div>
+
+      <!-- Tab: Security & QR Sessions -->
+      <div id="dashPanelSecurity" role="tabpanel" aria-labelledby="dashTabSecurity" class="stack" hidden>
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Account Profile</h2>
+              <p class="card-desc">Use this signed-in device to approve rotating QR logins on your desktop or other browsers.</p>
+            </div>
+          </div>
+          <div id="profileKvList" class="kv-list" style="max-width:440px;"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Active Sessions</h2>
+              <p class="card-desc">Every password and QR login creates a unique opaque session token stored hashed on the server.</p>
+            </div>
+            <button id="revokeOtherSessionsBtn" type="button" class="btn btn-danger btn-sm">Sign Out Other Devices</button>
+          </div>
+          <div id="sessionsTableContainer"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container row-between">
+      <span>SarathiDesk — Secured LL Exam Order Portal</span>
+      <span class="mono">All API credentials stay strictly server-side</span>
+    </div>
+  </footer>
+
+  <!-- Mobile Bottom Navigation Bar (echoes reference portal nav) -->
+  <nav id="mobileBottomNav" class="bottom-nav" aria-label="Mobile navigation" hidden>
+    <button type="button" class="bottom-nav-btn" data-bnav="home" aria-current="page">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"></path>
+      </svg>
+      <span>Home</span>
+    </button>
+    <button type="button" class="bottom-nav-btn" data-bnav="orders">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"></path>
+        <rect x="9" y="3" width="6" height="4" rx="1"></rect>
+      </svg>
+      <span>Orders</span>
+    </button>
+    <button type="button" class="bottom-nav-btn" data-bnav="wallet">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"></path>
+        <path d="M3 5v14a2 2 0 0 0 2 2h16v-5"></path>
+      </svg>
+      <span>Wallet</span>
+    </button>
+    <button type="button" class="bottom-nav-btn" data-bnav="security">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="11" width="18" height="11" rx="2"></rect>
+        <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+      </svg>
+      <span>Security</span>
+    </button>
+  </nav>
+
+  <script src="/js/guard.js"></script>
+  <script src="/js/motion.js"></script>
+  <script src="/js/api.js"></script>
+  <script src="/js/ui.js"></script>
+  <script src="/js/services-nav.js"></script>
+  <script src="/js/catalog.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>

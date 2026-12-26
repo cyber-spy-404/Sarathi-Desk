@@ -1,0 +1,239 @@
+'use strict';
+
+const path = require('node:path');
+const express = require('express');
+const helmet = require('helmet');
+const { createPrimeApiClient } = require('./primeapi');
+const { createPayflowClient } = require('./payflow');
+const { createAuthMiddleware } = require('./middleware/auth');
+const { createAntiTamperMiddleware } = require('./middleware/security');
+const { createRateLimiter } = require('./middleware/rateLimit');
+const { compressResponse } = require('./middleware/compress');
+const { createQrLoginService } = require('./services/qrLogin');
+const { createMailer } = require('./services/mailer');
+const { createWalletService } = require('./services/wallet');
+const { createOrderService } = require('./services/orders');
+const { createCatalogService } = require('./services/catalog');
+const { createCatalogSyncService } = require('./services/catalogSync');
+const { CATALOG_BY_SLUG } = require('./data/primeapiCatalog');
+const { createAuthRouter } = require('./routes/auth');
+const { createOrdersRouter } = require('./routes/orders');
+const { createServicesRouter } = require('./routes/services');
+const { createWalletRouter } = require('./routes/wallet');
+const { createPayflowWebhookRouter } = require('./routes/webhooks');
+const { createAdminRouter } = require('./routes/admin');
+
+function createApp(config, db) {
+  const app = express();
+  app.disable('x-powered-by');
+  if (config.trustProxy) {
+    app.set('trust proxy', 1);
+  }
+
+  // Strict security headers including CSP (zero inline scripts or handlers).
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        useDefaults: false,
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'"],
+          styleSrc: ["'self'", 'https://fonts.googleapis.com'],
+          styleSrcAttr: ["'unsafe-inline'"],
+          fontSrc: ["'self'", 'https://fonts.gstatic.com'],
+          imgSrc: ["'self'", 'data:', 'blob:'],
+          connectSrc: ["'self'"],
+          objectSrc: ["'none'"],
+          frameAncestors: ["'none'"],
+          baseUri: ["'self'"],
+          formAction: ["'self'"],
+        },
+      },
+      crossOriginEmbedderPolicy: false,
+      frameguard: { action: 'deny' },
+      hsts: config.isProd ? { maxAge: 31536000, includeSubDomains: true, preload: true } : false,
+      referrerPolicy: { policy: 'same-origin' },
+    })
+  );
+
+  app.use((_req, res, next) => {
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+    res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+    next();
+  });
+
+  app.use(createAntiTamperMiddleware(config));
+  app.use(compressResponse());
+
+  const primeApi = createPrimeApiClient(config, db);
+  const payflow = createPayflowClient(config);
+  const auth = createAuthMiddleware(db, config);
+  const qrLogin = createQrLoginService(db, config);
+  const mailer = createMailer(config);
+  const walletService = createWalletService(db, config, payflow, mailer);
+  const orderService = createOrderService(db, config, primeApi, walletService, payflow, mailer);
+  const catalogService = createCatalogService(db, config, primeApi, mailer);
+  const catalogSync = createCatalogSyncService(db, config, primeApi);
+
+  // Mount signed PayFlow webhook endpoint BEFORE express.json() so HMAC-SHA256 verifies raw bytes.
+  app.use(
+    '/api/webhooks',
+    createPayflowWebhookRouter({ db, config, payflow, walletService, orderService, mailer })
+  );
+
+  // Compressed base64 photo upload up to 5 MB raw (~6.7 MB base64).
+  app.use(express.json({ limit: '8mb' }));
+  app.use(express.urlencoded({ extended: false, limit: '256kb' }));
+
+  const globalApiLimit = createRateLimiter({
+    windowMs: 60 * 1000,
+    max: config.rateLimits.globalMax,
+    skipFn: (req) =>
+      req.path === '/health' ||
+      req.path.startsWith('/webhooks/') ||
+      (config.nodeEnv === 'test' && !config.enableRateLimitInTest),
+    message: 'Rate limit exceeded (120 requests/minute). Please slow down and retry shortly.',
+  });
+
+  // Scope rate limiting, session loading, same-origin checks, and no-store cache headers strictly to /api
+  // so static assets never incur SQLite lookups.
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
+  app.use('/api', globalApiLimit);
+  app.use('/api', auth.loadSession);
+  app.use('/api', auth.requireSameOrigin);
+
+  // Health endpoint (non-sensitive).
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      status: true,
+      service: 'sarathidesk-ll-exam-portal',
+      mode: primeApi.mode,
+      payment_gateway: payflow.mode,
+    });
+  });
+
+  app.use('/api', createAuthRouter({ db, config, primeApi, payflow, auth, qrLogin, mailer }));
+  app.use('/api/orders', createOrdersRouter({ db, config, auth, orderService }));
+  app.use('/api/services', createServicesRouter({ db, config, auth, catalogService }));
+  app.use('/api/wallet', createWalletRouter({ db, config, auth, walletService }));
+  app.use('/api/admin', createAdminRouter({ db, config, primeApi, payflow, auth, orderService, walletService, catalogService, catalogSync }));
+
+  // Unknown API routes return clean JSON 404.
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ status: false, code: 404, error: 'API endpoint not found.' });
+  });
+
+  // Static public frontend assets (uploads/screenshots/db/private_views are strictly outside public/).
+  const publicDir = path.join(config.rootDir, 'public');
+  const privateViewsDir = path.join(config.rootDir, 'private_views');
+
+  // Strict server-side gating for Admin Panel HTML & JS bundles BEFORE express.static.
+  // All admin templates and scripts live strictly inside private_views/ (zero admin files in public/).
+  // Regular users receive HTTP 403 across all admin paths, casings, subpaths, and scripts.
+  app.all(/^\/js\/admin\.js(?:\/.*)?$/i, auth.loadSession, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    if (!req.user || req.user.role !== 'admin') {
+      return res.status(403).json({ status: false, code: 403, error: 'Admin access required.' });
+    }
+    return res.sendFile(path.join(privateViewsDir, 'admin.js'));
+  });
+
+  app.all(/^\/js\/admin-login\.js(?:\/.*)?$/i, auth.loadSession, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    if (req.user && req.user.role !== 'admin') {
+      return res.status(403).json({ status: false, code: 403, error: 'Admin access required.' });
+    }
+    return res.sendFile(path.join(privateViewsDir, 'admin-login.js'));
+  });
+
+  app.all(/^\/admin(?:\/.*|\.html.*)?$/i, auth.loadSession, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    const isAdminEntry =
+      req.method === 'GET' && /^\/admin(?:\/|\.html)?$/i.test(req.path);
+    if (req.user && req.user.role !== 'admin') {
+      const wantsJson = String(req.get('accept') || '').includes('application/json') && !String(req.get('accept') || '').includes('text/html');
+      if (req.method !== 'GET' || wantsJson) {
+        return res.status(403).json({ status: false, code: 403, error: 'Admin access required.' });
+      }
+      return res.status(403).sendFile(path.join(privateViewsDir, 'admin-denied.html'));
+    }
+    if (!isAdminEntry) {
+      return res.status(404).json({ status: false, code: 404, error: 'Not found.' });
+    }
+    if (!req.user) {
+      return res.sendFile(path.join(privateViewsDir, 'admin-login.html'));
+    }
+    return res.sendFile(path.join(privateViewsDir, 'admin.html'));
+  });
+
+  // Full directory page listing all 21 main services & all 84 sub-services.
+  app.get(['/services', '/services/'], (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.sendFile(path.join(publicDir, 'services.html'));
+  });
+
+  // Individual dedicated page for every allowlisted service (/services/:slug).
+  app.get('/services/:slug', (req, res) => {
+    const slug = String(req.params.slug || '').trim().toLowerCase();
+    if (!/^[a-z0-9-]{2,80}$/.test(slug) || !CATALOG_BY_SLUG.has(slug)) {
+      return res.status(404).sendFile(path.join(publicDir, 'index.html'));
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    return res.sendFile(path.join(publicDir, 'service.html'));
+  });
+
+  // Serve reset-password & qr-approve BEFORE express.static so no-referrer & no-store headers always apply.
+  app.get(['/reset-password', '/reset-password.html'], (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    return res.sendFile(path.join(publicDir, 'reset-password.html'));
+  });
+
+  app.get(['/qr-approve', '/qr-approve.html'], (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    return res.sendFile(path.join(publicDir, 'qr-approve.html'));
+  });
+
+  app.use(
+    express.static(publicDir, {
+      extensions: ['html'],
+      maxAge: config.isProd ? '1h' : 0,
+      setHeaders: config.isProd
+        ? (res, filePath) => {
+            if (!filePath.endsWith('.html')) {
+              res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
+            }
+          }
+        : undefined,
+    })
+  );
+
+  // Error handler (never leak internals/stacks).
+  app.use((err, _req, res, _next) => {
+    if (err?.type === 'entity.too.large') {
+      return res.status(413).json({
+        status: false,
+        code: 413,
+        error: 'Request payload too large. Please compress the photo and try again.',
+      });
+    }
+    if (err instanceof SyntaxError && err.status === 400) {
+      return res.status(400).json({ status: false, code: 400, error: 'Malformed JSON body.' });
+    }
+    console.error('[server error]', err?.message || err);
+    return res.status(500).json({ status: false, code: 500, error: 'Internal server error.' });
+  });
+
+  return { app, primeApi, auth, qrLogin, walletService, orderService, catalogService, catalogSync };
+}
+
+module.exports = { createApp };

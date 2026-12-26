@@ -1,0 +1,25 @@
+{
+  "name": "sarathidesk-ll-exam-portal",
+  "version": "1.0.0",
+  "private": true,
+  "description": "User & Admin portal wrapping PrimeAPI LL Exam Pass services with dynamic UPI QR payments and rotating single-use QR login.",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test tests/*.test.js",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "helmet": "^8.0.0",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
+  }
+}

@@ -1,0 +1,27 @@
+# Secrets & local state (NEVER include in container image or build context)
+.env
+.env.*
+!.env.example
+data/
+backups/
+*.db
+*.db-wal
+*.db-shm
+*.log
+
+# Dev & test files
+node_modules/
+tests/
+test-results/
+playwright-report/
+playwright.config.*
+.git/
+.gitignore
+README.md
+design-system/
+deploy/
+render.yaml
+Dockerfile
+.dockerignore
+.DS_Store
+Thumbs.db

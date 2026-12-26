@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Console — SarathiDesk</title>
+  <meta name="description" content="Admin operations console for UPI payment verification, PrimeAPI dispatch, balance monitoring, pricing, and audit logs." />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Ubuntu:ital,wght@0,300;0,400;0,500;0,700;1,300;1,400;1,500;1,700&display=swap" rel="stylesheet" />
+  <script src="/js/theme.js"></script>
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/motion.css" />
+  <link rel="stylesheet" href="/css/components.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="/admin.html">
+        <img class="brand-mark" src="/favicon.svg" alt="" width="34" height="34" />
+        <span>
+          <span class="brand-title">SarathiDesk Admin</span>
+          <span class="brand-sub">Payment &amp; PrimeAPI Operations</span>
+        </span>
+      </a>
+      <div class="header-actions">
+        <span id="adminModeBadge" class="badge badge-info" hidden>
+          <span class="badge-dot" aria-hidden="true"></span>
+          <span id="adminModeText">Sandbox</span>
+        </span>
+        <a class="btn btn-secondary btn-sm" href="/">User Portal</a>
+        <button id="adminLogoutBtn" type="button" class="btn btn-ghost btn-sm" hidden>Sign out</button>
+        <button type="button" class="icon-btn" data-theme-toggle aria-label="Switch color theme" title="Switch color theme">
+          <svg class="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg class="icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <section id="adminBoot" class="card">
+      <div class="stack">
+        <div class="skeleton" style="height:28px;width:240px;"></div>
+        <div class="skeleton" style="height:120px;width:100%;"></div>
+      </div>
+    </section>
+
+    <!-- Admin Sign In Gate -->
+    <section id="adminLoginSection" class="container container-narrow" style="padding:0;" hidden>
+      <div class="card card-accent-top stack">
+        <div>
+          <h1 class="card-title">Admin Sign In</h1>
+          <p class="card-desc">Restricted console for verifying UPI UTR payments and managing PrimeAPI dispatch.</p>
+        </div>
+        <form id="adminLoginForm" class="stack" novalidate>
+          <div id="adminLoginError" class="banner banner-danger" role="alert" hidden></div>
+          <div class="field">
+            <label class="field-label" for="adminEmail">Admin Email or Mobile</label>
+            <input id="adminEmail" class="input" type="text" autocomplete="username" required />
+          </div>
+          <div class="field">
+            <label class="field-label" for="adminPass">Password</label>
+            <input id="adminPass" class="input" type="password" autocomplete="current-password" required />
+          </div>
+          <button id="adminLoginSubmit" type="submit" class="btn btn-primary btn-lg btn-block">Sign In to Admin Console</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- Admin Main Workspace -->
+    <section id="adminAppSection" class="stack" hidden>
+      <div class="portal-hero" style="padding-bottom:28px;">
+        <div class="portal-hero-top">
+          <div class="portal-hero-copy">
+            <h1>Operations Dashboard</h1>
+            <p class="portal-hero-sub">Verify incoming UPI UTRs, approve wallet top-ups (min ₹500), and dispatch orders securely to PrimeAPI.</p>
+          </div>
+          <div class="portal-hero-controls">
+            <button id="admHeroTopupBtn" type="button" class="btn btn-primary btn-sm">Top Up Balance</button>
+            <button id="adminRefreshAllBtn" type="button" class="btn btn-secondary btn-sm">Refresh Data</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="lowBalanceBanner" class="banner banner-warn" role="alert" hidden></div>
+      <div id="liveMisconfigBanner" class="banner banner-danger" role="alert" hidden>
+        <strong>Configuration warning:</strong> <code>PRIMEAPI_MODE=live</code> was requested, but <code>PRIMEAPI_API_KEY</code> is empty in <code>.env</code>. Server fell back to Sandbox mode.
+      </div>
+
+      <div class="kpi-grid" data-animate="fade-up" data-stagger>
+        <div class="kpi-card kpi-card-accent">
+          <div class="row-between" style="gap:6px;">
+            <span class="kpi-label">PrimeAPI Balance</span>
+            <button id="admPrimeTopupBtn" type="button" class="section-link" style="font-size:11.5px;padding:0 4px;">Top Up ↗</button>
+          </div>
+          <span id="admBalance" class="kpi-value">—</span>
+          <span id="admBalanceSub" class="kpi-sub">Upstream wallet</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Portal Wallet Balance</span>
+          <span id="admPortalWalletBal" class="kpi-value">₹0.00</span>
+          <span id="admPortalWalletSub" class="kpi-sub">All user wallets combined</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Pending Payments</span>
+          <span id="admPendingPay" class="kpi-value">0</span>
+          <span class="kpi-sub">UTRs awaiting review</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Active / Failed</span>
+          <span id="admActiveOrders" class="kpi-value">0</span>
+          <span id="admFailedSub" class="kpi-sub">0 failed submit</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Gross Revenue</span>
+          <span id="admGrossRev" class="kpi-value">₹0.00</span>
+          <span class="kpi-sub">Wholesale: <span id="admWholesale" class="mono">₹0.00</span></span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Net Profit</span>
+          <span id="admNetProfit" class="kpi-value">₹0.00</span>
+          <span id="admCompletedCount" class="kpi-sub">0 completed orders</span>
+        </div>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="Admin sections">
+        <button type="button" class="tab-btn" role="tab" id="admTabQueue" aria-selected="true" aria-controls="admPanelQueue">
+          Payment Queue <span id="admQueueCount" class="tab-count">0</span>
+        </button>
+        <button type="button" class="tab-btn" role="tab" id="admTabManual" aria-selected="false" aria-controls="admPanelManual">
+          Manual Queue <span id="admManualQueueCount" class="tab-count">0</span>
+        </button>
+        <button type="button" class="tab-btn" role="tab" id="admTabTopups" aria-selected="false" aria-controls="admPanelTopups">
+          Wallet Top-ups <span id="admTopupCount" class="tab-count">0</span>
+        </button>
+        <button type="button" class="tab-btn" role="tab" id="admTabOrders" aria-selected="false" aria-controls="admPanelOrders">
+          All Orders
+        </button>
+        <button type="button" class="tab-btn" role="tab" id="admTabResets" aria-selected="false" aria-controls="admPanelResets">
+          Password Resets <span id="admResetCount" class="tab-count">0</span>
+        </button>
+        <button type="button" class="tab-btn" role="tab" id="admTabSettings" aria-selected="false" aria-controls="admPanelSettings">
+          Pricing &amp; UPI
+        </button>
+        <button type="button" class="tab-btn" role="tab" id="admTabCatalog" aria-selected="false" aria-controls="admPanelCatalog">
+          Service Catalog <span id="admCatalogCount" class="tab-count">85</span>
+        </button>
+        <button type="button" class="tab-btn" role="tab" id="admTabSvcLogs" aria-selected="false" aria-controls="admPanelSvcLogs">
+          Service Audit
+        </button>
+        <button type="button" class="tab-btn" role="tab" id="admTabUsers" aria-selected="false" aria-controls="admPanelUsers">
+          Users
+        </button>
+        <button type="button" class="tab-btn" role="tab" id="admTabAudit" aria-selected="false" aria-controls="admPanelAudit">
+          Audit Log
+        </button>
+      </div>
+
+      <div id="admPanelQueue" role="tabpanel" aria-labelledby="admTabQueue" class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Payment Verification &amp; Retry Queue</h2>
+            <p class="card-desc">Confirm the exact amount and UTR in your UPI bank statement before approving. Approving atomically dispatches to PrimeAPI.</p>
+          </div>
+        </div>
+        <div id="admQueueContainer"></div>
+      </div>
+
+      <div id="admPanelManual" role="tabpanel" aria-labelledby="admTabManual" class="card" hidden>
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Manual Desk Queue</h2>
+            <p class="card-desc">Fulfill Insurance, PUC, and any service switched to Manual Desk. Upload a PDF/JPG/PNG result to complete, or reject to auto-refund the user's wallet.</p>
+          </div>
+          <button id="admManualRefreshBtn" type="button" class="btn btn-secondary btn-sm">Refresh Queue</button>
+        </div>
+        <div id="admManualQueueContainer"></div>
+      </div>
+
+      <div id="admPanelTopups" role="tabpanel" aria-labelledby="admTabTopups" class="card" hidden>
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Wallet Top-up Approvals (Min ₹500)</h2>
+            <p class="card-desc">Verify incoming UPI payments to <code>mdaswifrezasarkar@oksbi</code> before crediting user wallet balances atomically.</p>
+          </div>
+        </div>
+        <div id="admTopupsContainer"></div>
+      </div>
+
+      <div id="admPanelOrders" role="tabpanel" aria-labelledby="admTabOrders" class="card" hidden>
+        <div class="card-header" style="flex-wrap:wrap;gap:12px;">
+          <div>
+            <h2 class="card-title">All Orders</h2>
+            <p class="card-desc">Switch LL Exam between Auto (API), Manual Desk, or Pause/Turn Off. Upload completion screenshots manually anytime.</p>
+          </div>
+          <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;">
+            <span id="admLlModeBadge" class="badge badge-success">AUTO (API)</span>
+            <button id="admLlAutoBtn" type="button" class="btn btn-secondary btn-sm">Auto (API)</button>
+            <button id="admLlManualBtn" type="button" class="btn btn-secondary btn-sm">Manual Mode</button>
+            <button id="admLlToggleBtn" type="button" class="btn btn-danger btn-sm">Pause / Turn Off</button>
+            <a id="admLlExportCsvBtn" class="btn btn-secondary btn-sm" href="/api/admin/exports/manual-ll-orders.csv" download="manual-ll-exam-orders.csv">Download Spreadsheet (CSV)</a>
+          </div>
+        </div>
+        <div class="table-toolbar">
+          <input id="admOrderSearch" class="input table-search" type="search" placeholder="Search order code, app no., UTR, user email or phone…" aria-label="Search all orders" />
+          <select id="admOrderStatusFilter" class="select" style="max-width:220px;" aria-label="Filter order status">
+            <option value="">All statuses</option>
+            <option value="AWAITING_PAYMENT">Awaiting Payment</option>
+            <option value="PAYMENT_SUBMITTED">Payment Under Review</option>
+            <option value="PAYMENT_REJECTED">Payment Rejected</option>
+            <option value="SUBMISSION_FAILED">Submission Failed</option>
+            <option value="PENDING">Pending</option>
+            <option value="PROCESSING">Processing</option>
+            <option value="COMPLETED">Completed</option>
+            <option value="REJECTED">Rejected</option>
+          </select>
+        </div>
+        <div id="admOrdersContainer"></div>
+      </div>
+
+      <div id="admPanelResets" role="tabpanel" aria-labelledby="admTabResets" class="card" hidden>
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Password Reset Requests</h2>
+            <p class="card-desc">Approve verified payments to resend the LL test SMS password via PrimeAPI (1×/day IST limit).</p>
+          </div>
+        </div>
+        <div id="admResetsContainer"></div>
+      </div>
+
+      <div id="admPanelSettings" role="tabpanel" aria-labelledby="admTabSettings" class="card" hidden>
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Pricing &amp; UPI QR Settings</h2>
+            <p class="card-desc">Prices are enforced strictly server-side when new orders are created.</p>
+          </div>
+        </div>
+        <div class="settings-split">
+          <form id="admSettingsForm" class="stack" novalidate>
+            <div id="admSettingsBanner" class="banner" role="alert" hidden></div>
+            <div class="form-grid form-grid-2">
+              <div class="field">
+                <label class="field-label" for="setLlPrice">LL Exam Price (₹)</label>
+                <input id="setLlPrice" class="input mono" type="number" step="0.01" min="0" max="50000" required />
+              </div>
+              <div class="field">
+                <label class="field-label" for="setResetPrice">Password Reset Price (₹)</label>
+                <input id="setResetPrice" class="input mono" type="number" step="0.01" min="0" max="10000" required />
+              </div>
+            </div>
+            <div class="form-grid form-grid-2">
+              <div class="field">
+                <label class="field-label" for="setMinTopup">Min Wallet Top-up (₹)</label>
+                <input id="setMinTopup" class="input mono" type="number" step="1" min="1" max="50000" required />
+              </div>
+              <div class="field">
+                <label class="field-label" for="setUpiId">UPI ID (<code>pa</code>)</label>
+                <input id="setUpiId" class="input mono" type="text" placeholder="mdaswifrezasarkar@oksbi" required />
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label" for="setUpiName">Payee / Business Name</label>
+              <input id="setUpiName" class="input" type="text" placeholder="SarathiDesk Services" required />
+            </div>
+            <div>
+              <button id="admSaveSettingsBtn" type="submit" class="btn btn-primary">Save Settings</button>
+            </div>
+          </form>
+
+          <div class="stack">
+            <div class="card-subtle kv-list">
+              <span class="kv-key">PrimeAPI Mode</span>
+              <span id="setPrimeMode" class="kv-val mono">—</span>
+              <span class="kv-key">PrimeAPI Balance</span>
+              <span id="setPrimeBalance" class="kv-val mono">—</span>
+              <span class="kv-key">Portal User Balances</span>
+              <span id="setPortalBalances" class="kv-val mono">—</span>
+              <span class="kv-key">API Key in .env</span>
+              <span id="setKeyStatus" class="kv-val">—</span>
+              <span class="kv-key">Payment Gateway</span>
+              <span id="setGatewayMode" class="kv-val mono">BUILTIN</span>
+              <span class="kv-key">PayFlow Webhook</span>
+              <span id="setPayflowWebhook" class="kv-val">—</span>
+            </div>
+            <div class="banner banner-info">
+              <div><strong>Production tip:</strong> Enable <strong>Domain Lock</strong> inside your PrimeAPI Settings page (bare domain without <code>https://</code> or <code>www</code>) and keep <code>PRIMEAPI_API_KEY</code> strictly on your server. Global PrimeAPI rate limit is <code>120 req/min</code>.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="admPanelCatalog" role="tabpanel" aria-labelledby="admTabCatalog" class="card" hidden>
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">All PrimeAPI Services (Pricing &amp; Enable/Disable)</h2>
+            <p class="card-desc">Checked automatically every day against PrimeAPI (free <code>/services</code> endpoint). Switch any service between API and Manual Desk; manual pauses stay protected across syncs.</p>
+          </div>
+          <button id="admSyncCatalogBtn" type="button" class="btn btn-primary btn-sm">Sync Now</button>
+        </div>
+        <div id="admCatalogSyncBanner" class="banner banner-info" style="margin-bottom:var(--sp-4);" hidden></div>
+        <div class="table-toolbar">
+          <input id="admCatalogSearch" class="input table-search" type="search" placeholder="Search service name, slug, or category…" aria-label="Search service catalog" />
+          <div id="admCatalogUserPicker" class="glass-select">
+            <select id="admCatalogUserSelect" class="sr-only" tabindex="-1" aria-hidden="true">
+              <option value="">Global Default (All Users)</option>
+            </select>
+            <button id="admCatalogUserTrigger" type="button" class="glass-select-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="admCatalogUserMenu">
+              <span id="admCatalogUserTriggerLabel" class="glass-select-label">Global Default (All Users)</span>
+              <svg class="glass-select-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M6 9l6 6 6-6"></path>
+              </svg>
+            </button>
+            <div id="admCatalogUserMenu" class="glass-select-menu" role="listbox" aria-label="Select user for individual pricing" hidden></div>
+          </div>
+          <button id="admCatalogResetAllBtn" type="button" class="btn btn-danger btn-sm" hidden>Reset User Prices</button>
+        </div>
+        <div id="admCatalogUserBanner" class="banner banner-info" style="margin-bottom:var(--sp-3);" hidden></div>
+        <div id="admCatalogContainer"></div>
+        <details id="admSyncLogsDetails" style="margin-top:var(--sp-5);">
+          <summary style="cursor:pointer;font-size:13px;font-weight:600;color:var(--text-secondary);">Recent Daily Sync History</summary>
+          <div id="admSyncLogsContainer" style="margin-top:var(--sp-3);"></div>
+        </details>
+      </div>
+
+      <div id="admPanelSvcLogs" role="tabpanel" aria-labelledby="admTabSvcLogs" class="card stack" hidden>
+        <div class="card-header" style="margin-bottom:0;">
+          <div>
+            <h2 class="card-title">Service Audit &amp; Execution Logs</h2>
+            <p class="card-desc">Track every service run, latency (ms), callback request, blocked attempt, file download, and admin change (sensitive fields masked).</p>
+          </div>
+          <button id="admSvcAuditRefreshBtn" type="button" class="btn btn-secondary btn-sm">Refresh Audit</button>
+        </div>
+        <div id="admSvcAuditSummary" class="audit-kpi-grid"></div>
+        <div class="table-toolbar">
+          <input id="admSvcAuditSearch" class="input table-search" type="search" placeholder="Search slug, order code, or summary…" aria-label="Search service audit" />
+          <select id="admSvcAuditStatusFilter" class="select" style="max-width:170px;" aria-label="Filter audit status">
+            <option value="">All statuses</option>
+            <option value="OK">OK</option>
+            <option value="PENDING">PENDING</option>
+            <option value="FAILED">FAILED</option>
+            <option value="BLOCKED">BLOCKED</option>
+            <option value="REFUNDED">REFUNDED</option>
+          </select>
+          <select id="admSvcAuditEventFilter" class="select" style="max-width:200px;" aria-label="Filter audit event">
+            <option value="">All events</option>
+            <option value="EXECUTED">EXECUTED</option>
+            <option value="CALLBACK_REQUESTED">CALLBACK_REQUESTED</option>
+            <option value="MANUAL_QUEUED">MANUAL_QUEUED</option>
+            <option value="MANUAL_COMPLETED">MANUAL_COMPLETED</option>
+            <option value="MANUAL_REJECTED">MANUAL_REJECTED</option>
+            <option value="KYC_REVEALED">KYC_REVEALED</option>
+            <option value="FAILED_REFUNDED">FAILED_REFUNDED</option>
+            <option value="BLOCKED_OFFLINE">BLOCKED_OFFLINE</option>
+            <option value="BLOCKED_DISABLED">BLOCKED_DISABLED</option>
+            <option value="FILE_DOWNLOADED">FILE_DOWNLOADED</option>
+            <option value="ADMIN_UPDATED">ADMIN_UPDATED</option>
+          </select>
+        </div>
+        <div id="admSvcAuditContainer"></div>
+        <details style="margin-top:var(--sp-3);">
+          <summary style="cursor:pointer;font-size:13px;font-weight:600;color:var(--text-secondary);">Quick Service Executions Table</summary>
+          <div id="admSvcLogsContainer" style="margin-top:var(--sp-3);"></div>
+        </details>
+      </div>
+
+      <div id="admPanelUsers" role="tabpanel" aria-labelledby="admTabUsers" class="card" hidden>
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Registered Users</h2>
+            <p class="card-desc">Disabling a user immediately invalidates all of their active sessions.</p>
+          </div>
+        </div>
+        <div id="admUsersContainer"></div>
+      </div>
+
+      <div id="admPanelAudit" role="tabpanel" aria-labelledby="admTabAudit" class="card" hidden>
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Security Audit Log</h2>
+            <p class="card-desc">Latest 150 authentication, QR login, payment review, and PrimeAPI dispatch events (secrets &amp; passwords redacted).</p>
+          </div>
+        </div>
+        <div id="admAuditContainer"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/js/guard.js"></script>
+  <script src="/js/motion.js"></script>
+  <script src="/js/api.js"></script>
+  <script src="/js/ui.js"></script>
+  <script src="/js/admin.js"></script>
+</body>
+</html>

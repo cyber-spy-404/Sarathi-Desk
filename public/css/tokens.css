@@ -1,0 +1,261 @@
+/* SarathiDesk Centralized Design Tokens — Glacier Blue Frosted Glass (Light & Dark Parity, WCAG 2.2 AA) */
+
+:root {
+  color-scheme: light;
+
+  /* Ultra-Light Frosted Glacier Blue Canvas */
+  --bg-canvas: #f7fbff;
+  --bg-surface: #ffffff;
+  --bg-subtle: #edf7ff;
+  --bg-elevated: #ffffff;
+  --bg-header: rgba(247, 251, 255, 0.88);
+  --bg-backdrop: rgba(13, 62, 124, 0.28);
+
+  /* Ink (Crisp Deep Ocean Contrast) */
+  --text-primary: #0f2c59;
+  --text-secondary: #2e5686;
+  --text-muted: #5076a1;
+
+  /* Soft Airy Glacier Blue Accents */
+  --accent: #1372da;
+  --accent-hover: #0d5ab5;
+  --accent-ink: #ffffff;
+  --accent-soft: #e8f5ff;
+  --accent-border: rgba(91, 175, 249, 0.5);
+
+  /* Ultra-Light Ice Glass Hero (#EAF6FF → #D3EBFF → #B9DEFF) */
+  --hero-grad-start: #eaf6ff;
+  --hero-grad-mid: #d3ebff;
+  --hero-grad-end: #b9deff;
+  --hero-ink: #0a1f44;
+  --hero-sub-ink: #1f4678;
+  --hero-pill-bg: rgba(255, 255, 255, 0.72);
+  --hero-pill-hover: rgba(255, 255, 255, 0.92);
+  --hero-pill-border: rgba(255, 255, 255, 0.9);
+  --hero-border: 1px solid rgba(185, 222, 255, 0.92);
+  --hero-orb-1: rgba(255, 255, 255, 0.65);
+  --hero-orb-2: rgba(91, 175, 249, 0.24);
+  --hero-shadow: 0 12px 30px rgba(91, 175, 249, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+
+  /* Structural Borders & Outlines */
+  --border: rgba(185, 222, 255, 0.65);
+  --border-strong: rgba(91, 175, 249, 0.45);
+  --img-outline: oklch(0 0 0 / 0.08);
+  --pass-top-border: var(--accent);
+
+  /* Ultra-Light Frosted Glass Surface Tokens */
+  --glass-bg: rgba(255, 255, 255, 0.82);
+  --glass-bg-strong: rgba(255, 255, 255, 0.92);
+  --glass-bg-soft: rgba(234, 246, 255, 0.62);
+  --glass-border: rgba(255, 255, 255, 0.92);
+  --glass-edge: rgba(185, 222, 255, 0.62);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.98), inset 0 -1px 0 rgba(185, 222, 255, 0.22);
+  --glass-blur: blur(16px) saturate(150%);
+  --glass-blur-sm: blur(10px) saturate(140%);
+  --glass-shadow: 0 8px 26px rgba(91, 175, 249, 0.11), 0 1px 3px rgba(13, 62, 124, 0.03);
+  --glass-mesh:
+    radial-gradient(960px 560px at 6% -6%, rgba(185, 222, 255, 0.56), transparent 62%),
+    radial-gradient(780px 520px at 96% 8%, rgba(234, 246, 255, 0.95), transparent 60%),
+    radial-gradient(760px 540px at 50% 100%, rgba(185, 222, 255, 0.36), transparent 66%);
+
+  /* Semantic Status Colors */
+  --status-success: #047857;
+  --status-success-bg: #ecfdf5;
+  --status-success-border: rgba(4, 120, 87, 0.2);
+
+  /* Rich Emerald Download Action (slightly deeper soft green fill, deep green ink — consistent across themes) */
+  --btn-success-bg: #8fe3bc;
+  --btn-success-bg-hover: #6ee7b7;
+  --btn-success-bg-active: #4fd6a0;
+  --btn-success-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(6, 78, 59, 0.09));
+  --btn-success-ink: #053e2e;
+  --btn-success-ink-hover: #022c22;
+  --btn-success-border: rgba(5, 62, 46, 0.38);
+  --btn-success-border-hover: rgba(2, 44, 34, 0.52);
+  --btn-success-shadow: 0 1px 3px rgba(5, 62, 46, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.52);
+
+  --status-warn: #b45309;
+  --status-warn-bg: #fffbeb;
+  --status-warn-border: rgba(180, 83, 9, 0.22);
+
+  --status-danger: #b91c1c;
+  --status-danger-bg: #fef2f2;
+  --status-danger-border: rgba(185, 28, 28, 0.22);
+
+  --status-info: #1d4ed8;
+  --status-info-bg: #eff6ff;
+  --status-info-border: rgba(29, 78, 216, 0.2);
+
+  /* Pastel Quick-Access Tile Tokens */
+  --tile-lavender-bg: #f3f0ff;
+  --tile-lavender-icon: #6d28d9;
+  --tile-peach-bg: #fff4ec;
+  --tile-peach-icon: #ea580c;
+  --tile-sky-bg: #eef5ff;
+  --tile-sky-icon: #2563eb;
+  --tile-mint-bg: #ecfdf5;
+  --tile-mint-icon: #059669;
+  --tile-blush-bg: #fdf2f8;
+  --tile-blush-icon: #db2777;
+  --tile-butter-bg: #fffbeb;
+  --tile-butter-icon: #d97706;
+  --tile-aqua-bg: #f0fdfa;
+  --tile-aqua-icon: #0d9488;
+  --tile-ice-bg: #f0f9ff;
+  --tile-ice-icon: #0284c7;
+  --tile-sage-bg: #f0fdf4;
+  --tile-sage-icon: #16a34a;
+
+  /* Typography (Ubuntu across entire portal; tabular-nums preserves alignment on numbers) */
+  --font-sans: "Ubuntu", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Ubuntu", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+
+  /* Spacing Scale (4pt / 8pt) */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-12: 48px;
+
+  /* Concentric Radii */
+  --r-xs: 8px;
+  --r-sm: 12px;
+  --r-md: 14px;
+  --r-lg: 18px;
+  --r-xl: 22px;
+  --r-hero: 28px;
+  --r-pill: 999px;
+
+  /* Layered Elevation Shadows */
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(30, 41, 59, 0.045);
+  --shadow-md: 0 4px 14px rgba(15, 23, 42, 0.07), 0 18px 40px rgba(30, 41, 59, 0.07);
+  --shadow-lg: 0 14px 32px rgba(15, 23, 42, 0.14), 0 28px 60px rgba(15, 23, 42, 0.12);
+
+  /* Fixed Z-Index Scale */
+  --z-base: 1;
+  --z-sticky: 20;
+  --z-bottom-nav: 30;
+  --z-dropdown: 40;
+  --z-modal-backdrop: 60;
+  --z-modal: 70;
+  --z-toast: 90;
+
+  /* Exact Motion Curves (/better-ui) */
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 150ms;
+  --dur-base: 220ms;
+  --dur-slow: 300ms;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg-canvas: #06132b;
+  --bg-surface: #0a1f44;
+  --bg-subtle: #0d2b57;
+  --bg-elevated: #0d3266;
+  --bg-header: rgba(6, 19, 43, 0.88);
+  --bg-backdrop: rgba(3, 12, 29, 0.78);
+
+  --text-primary: #eaf6ff;
+  --text-secondary: #b9deff;
+  --text-muted: #7eb0dc;
+
+  --accent: #5baff9;
+  --accent-hover: #b9deff;
+  --accent-ink: #0a1f44;
+  --accent-soft: rgba(91, 175, 249, 0.16);
+  --accent-border: rgba(91, 175, 249, 0.36);
+
+  --hero-grad-start: #0a1f44;
+  --hero-grad-mid: #0d3e7c;
+  --hero-grad-end: #1579e6;
+  --hero-ink: #eaf6ff;
+  --hero-sub-ink: rgba(234, 246, 255, 0.86);
+  --hero-pill-bg: rgba(255, 255, 255, 0.16);
+  --hero-pill-hover: rgba(255, 255, 255, 0.24);
+  --hero-pill-border: rgba(255, 255, 255, 0.32);
+  --hero-border: 1px solid rgba(185, 222, 255, 0.14);
+  --hero-orb-1: rgba(91, 175, 249, 0.24);
+  --hero-orb-2: rgba(185, 222, 255, 0.2);
+  --hero-shadow: 0 16px 42px rgba(3, 12, 29, 0.62);
+
+  --border: rgba(185, 222, 255, 0.14);
+  --border-strong: rgba(185, 222, 255, 0.24);
+  --img-outline: oklch(1 0 0 / 0.1);
+  --pass-top-border: var(--accent);
+
+  /* Dark-mode Glacier Blue Frosted Glass Tokens */
+  --glass-bg: rgba(10, 31, 68, 0.7);
+  --glass-bg-strong: rgba(8, 26, 58, 0.86);
+  --glass-bg-soft: rgba(13, 62, 124, 0.44);
+  --glass-border: rgba(185, 222, 255, 0.19);
+  --glass-edge: rgba(91, 175, 249, 0.2);
+  --glass-highlight: inset 0 1px 0 rgba(185, 222, 255, 0.16), inset 0 -1px 0 rgba(3, 12, 29, 0.34);
+  --glass-blur: blur(16px) saturate(155%);
+  --glass-blur-sm: blur(10px) saturate(145%);
+  --glass-shadow: 0 12px 34px rgba(3, 12, 29, 0.48), 0 2px 6px rgba(3, 12, 29, 0.32);
+  --glass-mesh:
+    radial-gradient(640px 520px at 0% 24%, rgba(21, 121, 230, 0.28), transparent 62%),
+    radial-gradient(680px 540px at 100% 34%, rgba(91, 175, 249, 0.24), transparent 62%),
+    radial-gradient(880px 540px at 50% 100%, rgba(13, 62, 124, 0.42), transparent 66%);
+
+  --status-success: #34d399;
+  --status-success-bg: rgba(52, 211, 153, 0.14);
+  --status-success-border: rgba(52, 211, 153, 0.28);
+
+  /* Inherits richer light-green fill + deep-green ink; calibrate edge & shadow for dark glass surfaces */
+  --btn-success-border: rgba(143, 227, 188, 0.5);
+  --btn-success-border-hover: rgba(110, 231, 183, 0.72);
+  --btn-success-shadow: 0 2px 10px rgba(3, 12, 29, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.46);
+
+  --status-warn: #fbbf24;
+  --status-warn-bg: rgba(251, 191, 36, 0.14);
+  --status-warn-border: rgba(251, 191, 36, 0.28);
+
+  --status-danger: #f87171;
+  --status-danger-bg: rgba(248, 113, 113, 0.14);
+  --status-danger-border: rgba(248, 113, 113, 0.28);
+
+  --status-info: #60a5fa;
+  --status-info-bg: rgba(96, 165, 250, 0.14);
+  --status-info-border: rgba(96, 165, 250, 0.28);
+
+  /* Dark-calibrated Pastel Tile Tints */
+  --tile-lavender-bg: rgba(124, 58, 237, 0.15);
+  --tile-lavender-icon: #7c3aed;
+  --tile-peach-bg: rgba(234, 88, 12, 0.15);
+  --tile-peach-icon: #ea580c;
+  --tile-sky-bg: rgba(37, 99, 235, 0.16);
+  --tile-sky-icon: #2563eb;
+  --tile-mint-bg: rgba(5, 150, 105, 0.15);
+  --tile-mint-icon: #059669;
+  --tile-blush-bg: rgba(219, 39, 119, 0.15);
+  --tile-blush-icon: #db2777;
+  --tile-butter-bg: rgba(217, 119, 6, 0.15);
+  --tile-butter-icon: #d97706;
+  --tile-aqua-bg: rgba(13, 148, 136, 0.15);
+  --tile-aqua-icon: #0d9488;
+  --tile-ice-bg: rgba(2, 132, 199, 0.16);
+  --tile-ice-icon: #0284c7;
+  --tile-sage-bg: rgba(22, 163, 74, 0.15);
+  --tile-sage-icon: #16a34a;
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.36);
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.36), 0 8px 24px rgba(0, 0, 0, 0.22);
+  --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.45), 0 20px 44px rgba(0, 0, 0, 0.3);
+  --shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.56), 0 28px 64px rgba(0, 0, 0, 0.42);
+}
+
+/* Suppress transition flash while switching Dark/Light theme (/better-ui) */
+.theme-switching,
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: none !important;
+}

@@ -1,0 +1,28 @@
+# Replace portal.example.com with your real domain.
+# Caddy obtains and renews TLS certificates automatically (HTTPS + HTTP/2/3).
+portal.example.com {
+	encode gzip zstd
+
+	# Strict transport & proxy hygiene
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+
+	# Reject oversized bodies early (photos <= 8 MB JSON base64)
+	request_body {
+		max_size 9MB
+	}
+
+	# Block hidden dotfiles & internal paths explicitly
+	@blocked path /.env* /data* /src* /private_views* /tests* /package*.json
+	respond @blocked 404
+
+	reverse_proxy 127.0.0.1:3000 {
+		header_up Host {host}
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
+}
