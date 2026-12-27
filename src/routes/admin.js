@@ -80,6 +80,9 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
     const totalTopupsVerified = Number(
       db.prepare("SELECT COALESCE(SUM(amount_inr), 0) AS total FROM wallet_topups WHERE payment_status = 'VERIFIED'").get().total || 0
     );
+    const totalRefunded = Number(
+      db.prepare("SELECT COALESCE(SUM(amount_inr), 0) AS total FROM wallet_transactions WHERE type = 'CREDIT_REFUND'").get().total || 0
+    );
     const balanceRes = await primeApi.getBalance();
     const balanceInr = balanceRes.ok ? Number(balanceRes.balance) : null;
     const settings = getSettings(db);
@@ -101,6 +104,7 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
           total_users: Number(totalUsers || 0),
           total_portal_wallet_inr: Math.round(totalPortalWallet * 100) / 100,
           total_topups_verified_inr: Math.round(totalTopupsVerified * 100) / 100,
+          total_refunded_inr: Math.round(totalRefunded * 100) / 100,
           gross_revenue_inr: Math.round(gross * 100) / 100,
           wholesale_cost_inr: Math.round(wholesale * 100) / 100,
           net_profit_inr: Math.round((gross - wholesale) * 100) / 100,
@@ -345,12 +349,19 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
         ip: auth.getClientIp(req),
         metadata: { creditedWallet: shouldCreditWallet },
       });
-      return { ok: true, creditedWalletBalance };
+      return { ok: true, creditedWalletBalance, refundedInr: shouldCreditWallet ? Number(order.price_charged_inr || 0) : 0 };
     });
     if (!result.ok) {
       return res.status(result.code || 400).json({ status: false, code: result.code || 400, error: result.error });
     }
-    return res.json({ status: true, data: { refunded: true, wallet_balance_inr: result.creditedWalletBalance } });
+    return res.json({
+      status: true,
+      data: {
+        refunded: true,
+        refunded_inr: Math.round(Number(result.refundedInr || 0) * 100) / 100,
+        wallet_balance_inr: result.creditedWalletBalance,
+      },
+    });
   });
 
   // ---- Wallet Top-up Verification Queue ----

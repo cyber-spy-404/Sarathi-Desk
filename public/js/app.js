@@ -1570,6 +1570,9 @@
       const res = await request('/api/wallet');
       const d = res.data;
       updateWalletDisplays(Number(d.balance_inr || 0));
+      if ($('walletCardCredited')) $('walletCardCredited').textContent = formatInr(Number(d.total_credited_inr || 0));
+      if ($('walletCardDebited')) $('walletCardDebited').textContent = formatInr(Number(d.total_debited_inr || 0));
+      if ($('walletCardRefunded')) $('walletCardRefunded').textContent = formatInr(Number(d.total_refunded_inr || 0));
       state.topups = d.topups || [];
       state.transactions = d.transactions || [];
       if (d.min_topup_inr) {
@@ -1688,12 +1691,14 @@
     const txPreview = sliceForPreview(state.transactions, { expanded: state.expandedLists.walletTx, limit: 5 });
     for (const tx of txPreview.visible) {
       const isCredit = Number(tx.amount_inr) >= 0;
+      const isRefund = tx.type === 'CREDIT_REFUND';
+      const badgeCls = isRefund ? 'badge-info' : isCredit ? 'badge-success' : 'badge-warn';
       tbody.appendChild(
         el(
           'tr',
           {},
           el('td', { class: 'mono cell-sub ts-cell', text: formatIst(tx.created_at) }),
-          el('td', {}, el('span', { class: `badge ${isCredit ? 'badge-success' : 'badge-info'}`, text: tx.type.replace(/_/g, ' ') })),
+          el('td', {}, el('span', { class: `badge ${badgeCls}`, text: tx.type.replace(/_/g, ' ') })),
           el('td', { class: 'mono cell-sub', text: tx.ref_code || '—' }),
           el('td', { class: 'cell-sub', text: tx.note || '—' }),
           el('td', { class: `mono ${isCredit ? 'tx-credit' : 'tx-debit'}`, text: `${isCredit ? '+' : '-'}${formatInr(Math.abs(Number(tx.amount_inr)))}` }),

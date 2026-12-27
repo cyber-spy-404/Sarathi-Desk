@@ -1979,11 +1979,25 @@
       renderForm();
       renderRelated();
       if (state.user) {
+        const refreshWalletBalance = async () => {
+          try {
+            const me = await request('/api/auth/me');
+            const nextBal = Number(me?.data?.user?.wallet_balance_inr);
+            if (Number.isFinite(nextBal)) {
+              state.walletBalance = nextBal;
+              const pill = $('svcHeaderWalletBalance');
+              if (pill) pill.textContent = formatInr(nextBal);
+            }
+          } catch {
+            // Keep last displayed balance on transient hiccup.
+          }
+        };
+
         const refreshAllLive = async () => {
           if (state.liveInFlight) return;
           state.liveInFlight = true;
           try {
-            await Promise.all([loadServiceStatus(), loadServiceHistory(), loadServiceAudit()]);
+            await Promise.all([loadServiceStatus(), loadServiceHistory(), loadServiceAudit(), refreshWalletBalance()]);
           } finally {
             state.liveInFlight = false;
           }

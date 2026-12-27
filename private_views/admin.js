@@ -876,7 +876,9 @@
     };
     setMoney($('admPortalWalletBal'), d.kpis.total_portal_wallet_inr || 0);
     if ($('admPortalWalletSub')) {
-      $('admPortalWalletSub').textContent = `Verified top-ups: ${formatInr(d.kpis.total_topups_verified_inr || 0)}`;
+      const topupsStr = formatInr(d.kpis.total_topups_verified_inr || 0);
+      const refundStr = formatInr(d.kpis.total_refunded_inr || 0);
+      $('admPortalWalletSub').textContent = `Top-ups: ${topupsStr} · Refunded: ${refundStr}`;
     }
     setInt(
       $('admPendingPay'),
@@ -2144,8 +2146,12 @@
             text: 'Mark Refunded',
             onClick: async () => {
               try {
-                await request(`/api/admin/orders/${o.id}/mark-refunded`, { method: 'POST' });
-                toast('Customer refund recorded.', 'success');
+                const refRes = await request(`/api/admin/orders/${o.id}/mark-refunded`, { method: 'POST' });
+                const refAmt = Number(refRes.data?.refunded_inr || 0);
+                toast(
+                  refAmt > 0 ? `Customer refunded ${formatInr(refAmt)} to wallet.` : 'Customer refund recorded.',
+                  'success'
+                );
                 refreshAll();
               } catch (err) {
                 toast(err.message, 'danger');
