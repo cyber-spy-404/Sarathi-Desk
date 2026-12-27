@@ -471,8 +471,6 @@
     }
 
     if (s.customFlow === 'll_exam') {
-      const isManualExam = s.slug === 'll-exam-pass-manual';
-      const targetMode = isManualExam ? 'manual' : 'api';
       const price = Number(s.retailPriceInr || 0);
       const needsTopup = price > 0 && state.walletBalance < price;
 
@@ -480,73 +478,17 @@
         ? 'banner banner-danger'
         : needsTopup
           ? 'banner banner-warn'
-          : isManualExam
-            ? 'banner banner-warn'
-            : 'banner banner-info';
+          : 'banner banner-info';
       notice.textContent = !s.isEnabled
         ? s.upstreamAvailable === false
-          ? 'Automatic (API Exam) is temporarily unavailable right now. You can switch to Manual Exam below.'
-          : 'This LL Exam option is temporarily paused by the administrator.'
+          ? 'This service is temporarily unavailable right now. Please try again in a few minutes.'
+          : 'LL Exam Pass service is temporarily paused by the administrator. Please check back soon.'
         : needsTopup
           ? `Wallet balance ${formatInr(state.walletBalance)} is below ${formatInr(price)}. Add money (min ₹500) to submit this order.`
-          : isManualExam
-            ? 'Manual Exam: completed by our team, stored securely in our spreadsheet, emailed to admin, and proof screenshot uploaded upon completion.'
-            : 'Automatic (API Exam): submitted instantly via automated API with live status tracking and auto-refund if rejected.';
+          : 'Submit your LL Exam details below for processing with live status tracking and auto-refund if rejected.';
       notice.hidden = false;
 
-      const switcher = el(
-        'div',
-        { class: 'choice-grid', role: 'group', 'aria-label': 'Switch LL Exam category' },
-        el(
-          'a',
-          {
-            class: `choice-card${isManualExam ? ' is-selected' : ''}`,
-            href: '/services/ll-exam-pass-manual',
-            style: 'text-decoration:none;',
-          },
-          el(
-            'span',
-            { class: 'choice-card-text' },
-            el('span', { class: 'choice-card-title', text: 'Manual Exam' }),
-            el('span', { class: 'choice-card-sub', text: 'Team-assisted with proof screenshot' })
-          ),
-          el('span', { class: 'choice-radio-dot', 'aria-hidden': 'true' })
-        ),
-        el(
-          'a',
-          {
-            class: `choice-card${!isManualExam ? ' is-selected' : ''}`,
-            href: '/services/ll-exam-pass',
-            style: 'text-decoration:none;',
-          },
-          el(
-            'span',
-            { class: 'choice-card-text' },
-            el('span', { class: 'choice-card-title', text: 'Automatic (API Exam)' }),
-            el('span', { class: 'choice-card-sub', text: 'Instant automated submission' })
-          ),
-          el('span', { class: 'choice-radio-dot', 'aria-hidden': 'true' })
-        )
-      );
-
       if (!s.isEnabled) {
-        mount.appendChild(
-          el(
-            'div',
-            { class: 'stack' },
-            switcher,
-            el(
-              'div',
-              { class: 'row-between' },
-              el('span', { class: 'field-hint', text: `Flat fee ${formatInr(price)} • auto-refunded if rejected.` }),
-              el('a', {
-                class: 'btn btn-secondary btn-lg',
-                href: isManualExam ? '/services/ll-exam-pass' : '/services/ll-exam-pass-manual',
-                text: isManualExam ? 'Switch to Automatic (API Exam)' : 'Switch to Manual Exam',
-              })
-            )
-          )
-        );
         return;
       }
 
@@ -682,7 +624,6 @@
                   password: passInput.value.trim(),
                   state: stateSelect.value,
                   photo: photoDataUri || null,
-                  mode: targetMode,
                 },
               });
               llForm.reset();
@@ -746,7 +687,6 @@
             }
           },
         },
-        switcher,
         el(
           'div',
           { class: 'form-grid form-grid-2' },
@@ -1555,10 +1495,15 @@
   async function loadServiceHistory() {
     if (!state.user || !state.service) return;
     try {
+      const isLlSlug = state.service.slug === 'll-exam-pass';
       const f = state.statusFilter && state.statusFilter !== 'ALL'
-        ? `&status=${encodeURIComponent(state.statusFilter)}`
+        ? isLlSlug
+          ? `?status=${encodeURIComponent(state.statusFilter)}`
+          : `&status=${encodeURIComponent(state.statusFilter)}`
         : '';
-      const res = await request(`/api/services/orders?slug=${encodeURIComponent(state.service.slug)}${f}`);
+      const res = isLlSlug
+        ? await request(`/api/orders${f}`)
+        : await request(`/api/services/orders?slug=${encodeURIComponent(state.service.slug)}${f}`);
       const rows = res.data.orders || [];
       const card = $('svcHistoryCard');
       const container = $('svcHistoryContainer');
@@ -1566,7 +1511,6 @@
       card.hidden = false;
       syncServiceFilterUI();
       if (!rows.length) {
-        const isLlSlug = state.service.slug === 'll-exam-pass' || state.service.slug === 'll-exam-pass-manual';
         if (state.statusFilter && state.statusFilter !== 'ALL') {
           const emptyMap = {
             GROUP_PENDING: {
@@ -1600,30 +1544,93 @@
               iconPaths: spec.iconPaths,
               tone: spec.tone,
               title: spec.title,
-              description: isLlSlug
-                ? 'LL Exam orders are tracked live under My Orders on your dashboard.'
-                : 'Nothing matches this status right now. Live updates refresh every 15 seconds.',
-              ctaLabel: 'Show All Runs',
+              description: 'Nothing matches this status right now. Live updates refresh every 15 seconds.',
+              ctaLabel: isLlSlug ? 'Show All Orders' : 'Show All Runs',
               ctaVariant: 'secondary',
               onCta: () => setServiceStatusFilter('ALL'),
             })
           );
-          if (isLlSlug) {
-            container.appendChild(
-              el('div', { style: 'text-align:center;margin-top:-12px;padding-bottom:12px;' },
-                el('a', { class: 'btn btn-primary btn-sm', href: '/?tab=orders', text: 'Open My Orders' })
-              )
-            );
-          }
         } else {
           container.appendChild(
             renderEmptyState({
               iconPaths: ['M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z', 'M14 2v6h6'],
-              title: 'No requests yet',
+              title: isLlSlug ? 'No orders yet' : 'No requests yet',
               description: 'Submit the form above to start tracking requests for this service.',
             })
           );
         }
+        return;
+      }
+
+      if (isLlSlug) {
+        const wrap = el('div', { class: 'table-wrap' });
+        const tbl = el('table');
+        tbl.appendChild(el('thead', {}, el('tr', {}, ['Order', 'Application', 'Amount', 'Status', 'Action'].map((h) => el('th', { text: h })))));
+        const tbody = el('tbody');
+        state.historyRows = rows;
+        const histPreview = sliceForPreview(rows, { expanded: state.historyExpanded, limit: 5 });
+        for (const o of histPreview.visible) {
+          const isRejected = o.order_status === 'REJECTED';
+          const canDownloadProof = (o.order_status === 'COMPLETED' || isRejected) && o.screenshot_available;
+          const remark = o.payment_reject_reason || o.primeapi_remark || o.primeapi_message || '';
+          const statusCol = el(
+            'div',
+            { class: 'stack', style: 'gap:4px;' },
+            el('div', { class: 'row', style: 'gap:6px;align-items:center;' }, statusBadge(o.order_status)),
+            remark ? el('span', { class: 'cell-sub', style: 'max-width:260px;', text: remark }) : null
+          );
+          const actCol = el(
+            'div',
+            { class: 'cell-actions' },
+            canDownloadProof
+              ? el('a', {
+                  class: isRejected ? 'btn btn-secondary btn-sm' : 'btn btn-download-success btn-sm',
+                  href: `/api/orders/${o.id}/screenshot?download=1`,
+                  download: `${o.order_code}-${isRejected ? 'status-card' : 'screenshot'}`,
+                  text: isRejected ? 'Status Card' : 'Screenshot',
+                })
+              : null,
+            el('a', { class: 'btn btn-ghost btn-sm', href: '/?tab=orders', text: 'Details' })
+          );
+          tbody.appendChild(
+            el(
+              'tr',
+              {},
+              el(
+                'td',
+                {},
+                el(
+                  'div',
+                  { class: 'cell-stack' },
+                  el('span', { class: 'mono', style: 'font-weight:700;', text: o.order_code }),
+                  el('span', { class: 'cell-sub mono', text: formatIst(o.created_at) })
+                )
+              ),
+              el('td', {}, renderInputChips('', [['Application', o.application_id], ['DOB', o.dob], ['State', o.state]])),
+              el('td', { class: 'mono', style: 'font-weight:600;white-space:nowrap;', text: formatInr(o.price_charged_inr) }),
+              el('td', {}, statusCol),
+              el('td', {}, actCol)
+            )
+          );
+        }
+        tbl.appendChild(tbody);
+        wrap.appendChild(tbl);
+        enableMobileCards(wrap);
+        container.appendChild(wrap);
+        const histFooter = histPreview.hasMore
+          ? renderViewAllFooter({
+              total: histPreview.total,
+              visibleCount: histPreview.visible.length,
+              expanded: state.historyExpanded,
+              label: 'orders',
+              scrollTarget: card,
+              onToggle: (next) => {
+                state.historyExpanded = next;
+                loadServiceHistory();
+              },
+            })
+          : null;
+        if (histFooter) container.appendChild(histFooter);
         return;
       }
       const wrap = el('div', { class: 'table-wrap' });
@@ -1953,7 +1960,7 @@
       iconBox.appendChild(svgIcon(CATEGORY_ICONS[s.categoryId] || CATEGORY_ICONS.certificate, 24));
       $('svcHeroCat').textContent = state.category.name;
       const tMeta = TYPE_BADGES[s.responseType] || TYPE_BADGES.json;
-      const isSwitchedManual = s.fulfillmentMode === 'manual' && s.customFlow !== 'manual_callback';
+      const isSwitchedManual = s.fulfillmentMode === 'manual' && s.customFlow !== 'manual_callback' && s.customFlow !== 'll_exam';
       $('svcHeroType').className = isSwitchedManual ? 'badge badge-warn' : `badge ${tMeta.cls}`;
       $('svcHeroType').textContent = isSwitchedManual ? 'MANUAL DESK' : tMeta.label;
       if (!s.isEnabled) {

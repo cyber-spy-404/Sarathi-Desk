@@ -20,6 +20,8 @@ services:
       PORT: "3000"
       DATA_DIR: /app/data
       TRUST_PROXY: "1"
+      NODE_OPTIONS: --max-old-space-size=384
+    mem_limit: 512m
     expose:
       - "3000"
     volumes:
@@ -43,6 +45,7 @@ services:
         condition: service_healthy
     environment:
       DOMAIN: ${DOMAIN:?Set DOMAIN=yourdomain.com in .env}
+    mem_limit: 128m
     ports:
       - "80:80"
       - "443:443"

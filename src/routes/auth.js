@@ -99,45 +99,40 @@ function createAuthRouter({ db, config, primeApi, payflow = null, auth, qrLogin,
     const settings = getSettings(db);
     const overrides = getServiceOverrides(db);
     const llOv = overrides.get('ll-exam-pass');
-    const llManualOv = overrides.get('ll-exam-pass-manual');
     let llPrice = settings.ll_exam_price_inr;
-    let llManualPrice = llManualOv ? llManualOv.retail_price_inr : settings.ll_exam_price_inr;
     let resetPrice = settings.password_reset_price_inr;
     if (req.user) {
       const userPrices = getUserServicePrices(db, req.user.id);
       if (userPrices.has('ll-exam-pass')) llPrice = userPrices.get('ll-exam-pass');
-      if (userPrices.has('ll-exam-pass-manual')) llManualPrice = userPrices.get('ll-exam-pass-manual');
       if (userPrices.has('ll-exam-pass-password-reset')) resetPrice = userPrices.get('ll-exam-pass-password-reset');
     }
     const llAdminDisabled = llOv ? Boolean(llOv.admin_disabled) : false;
     const llUpstreamAvailable = llOv ? Boolean(llOv.upstream_available) : true;
     const llFulfillmentMode = llOv && llOv.fulfillment_mode === 'manual' ? 'manual' : 'api';
     const llEnabled = (llFulfillmentMode === 'manual' || llUpstreamAvailable) && !llAdminDisabled;
-    const llApiEnabled = llFulfillmentMode === 'api' && llUpstreamAvailable && !llAdminDisabled;
-    const llManualAdminDisabled = llManualOv ? Boolean(llManualOv.admin_disabled) : false;
-    const llManualEnabled = !llManualAdminDisabled;
+    const isAdmin = Boolean(req.user && req.user.role === 'admin');
+    const payload = {
+      ll_exam_price_inr: llPrice,
+      ll_exam_enabled: llEnabled,
+      ll_exam_admin_disabled: llAdminDisabled,
+      ll_exam_upstream_available: llUpstreamAvailable,
+      password_reset_price_inr: resetPrice,
+      min_wallet_topup_inr: settings.min_wallet_topup_inr,
+      upi_id: settings.upi_id,
+      upi_payee_name: settings.upi_payee_name,
+      primeapi_mode: primeApi.mode,
+      payment_gateway: payflow ? payflow.mode : 'builtin',
+      qr_challenge_ttl_sec: config.qrChallengeTtlSec,
+      manual_status_cooldown_ms: config.manualStatusCooldownMs,
+      states: PRIMEAPI_STATES,
+    };
+    // Keep LL Exam manual vs API routing strictly hidden from non-admin users.
+    if (isAdmin) {
+      payload.ll_exam_fulfillment_mode = llFulfillmentMode;
+    }
     res.json({
       status: true,
-      data: {
-        ll_exam_price_inr: llPrice,
-        ll_exam_enabled: llEnabled,
-        ll_exam_api_enabled: llApiEnabled,
-        ll_exam_fulfillment_mode: llFulfillmentMode,
-        ll_exam_admin_disabled: llAdminDisabled,
-        ll_exam_upstream_available: llUpstreamAvailable,
-        ll_exam_manual_price_inr: llManualPrice,
-        ll_exam_manual_enabled: llManualEnabled,
-        ll_exam_manual_admin_disabled: llManualAdminDisabled,
-        password_reset_price_inr: resetPrice,
-        min_wallet_topup_inr: settings.min_wallet_topup_inr,
-        upi_id: settings.upi_id,
-        upi_payee_name: settings.upi_payee_name,
-        primeapi_mode: primeApi.mode,
-        payment_gateway: payflow ? payflow.mode : 'builtin',
-        qr_challenge_ttl_sec: config.qrChallengeTtlSec,
-        manual_status_cooldown_ms: config.manualStatusCooldownMs,
-        states: PRIMEAPI_STATES,
-      },
+      data: payload,
     });
   });
 

@@ -902,7 +902,7 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
       if (requestedMode !== 'api' && requestedMode !== 'manual') {
         return res.status(422).json({ status: false, code: 422, error: 'fulfillment_mode must be "api" or "manual".' });
       }
-      if ((def.customFlow === 'manual_callback' || slug === 'll-exam-pass-manual') && requestedMode === 'api') {
+      if (def.customFlow === 'manual_callback' && requestedMode === 'api') {
         return res.status(422).json({ status: false, code: 422, error: 'This local desk service cannot be switched to PrimeAPI.' });
       }
       nextFulfillmentMode = requestedMode;

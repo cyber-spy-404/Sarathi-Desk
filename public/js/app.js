@@ -29,7 +29,6 @@
     allOrders: [],
     resets: [],
     compressedPhotoDataUri: null,
-    selectedLlMode: 'api',
     qrPollTimer: null,
     qrStopCountdown: null,
     qrActive: false,
@@ -235,87 +234,6 @@
     }
   }
 
-  function applyLlModeUi() {
-    const cfg = state.config;
-    if (!cfg) return;
-    const apiEnabled = cfg.ll_exam_api_enabled !== undefined
-      ? Boolean(cfg.ll_exam_api_enabled)
-      : cfg.ll_exam_enabled !== false && cfg.ll_exam_fulfillment_mode !== 'manual';
-    const manualEnabled = cfg.ll_exam_manual_enabled !== false;
-
-    if (state.selectedLlMode === 'api' && !apiEnabled && manualEnabled) {
-      state.selectedLlMode = 'manual';
-    } else if (state.selectedLlMode === 'manual' && !manualEnabled && apiEnabled) {
-      state.selectedLlMode = 'api';
-    }
-
-    const isManual = state.selectedLlMode === 'manual';
-    const apiPrice = Number(cfg.ll_exam_price_inr ?? 100);
-    const manualPrice = Number(cfg.ll_exam_manual_price_inr ?? apiPrice);
-    const activePrice = isManual ? manualPrice : apiPrice;
-    const activeFeeStr = formatInr(activePrice);
-
-    const apiPriceEl = $('llModeApiPrice');
-    const manPriceEl = $('llModeManualPrice');
-    if (apiPriceEl) apiPriceEl.textContent = apiEnabled ? formatInr(apiPrice) : 'Paused';
-    if (manPriceEl) manPriceEl.textContent = manualEnabled ? formatInr(manualPrice) : 'Paused';
-
-    const apiRadio = $('llModeApi');
-    const manRadio = $('llModeManual');
-    const apiCard = $('llModeCardApi');
-    const manCard = $('llModeCardManual');
-    if (apiRadio) {
-      apiRadio.checked = !isManual;
-      apiRadio.disabled = !apiEnabled;
-    }
-    if (manRadio) {
-      manRadio.checked = isManual;
-      manRadio.disabled = !manualEnabled;
-    }
-    if (apiCard) {
-      apiCard.classList.toggle('is-selected', !isManual);
-      apiCard.classList.toggle('is-disabled', !apiEnabled);
-    }
-    if (manCard) {
-      manCard.classList.toggle('is-selected', isManual);
-      manCard.classList.toggle('is-disabled', !manualEnabled);
-    }
-
-    $('formFeeLabel').textContent = activeFeeStr;
-    $('formFeeBadge').textContent = activeFeeStr;
-    $('formFeeSummary').textContent = activeFeeStr;
-
-    const newOrderBtn = $('newOrderSubmitBtn');
-    const activeEnabled = isManual ? manualEnabled : apiEnabled;
-    if (newOrderBtn) {
-      if (!activeEnabled) {
-        newOrderBtn.disabled = true;
-        newOrderBtn.textContent = 'Service Temporarily Paused';
-        setBanner(
-          'newOrderBanner',
-          isManual
-            ? 'Manual Exam service is temporarily paused by the administrator. Please check back soon.'
-            : cfg.ll_exam_admin_disabled
-              ? 'Automatic (API Exam) is temporarily paused by the administrator. Please check back soon.'
-              : 'Automatic (API Exam) is temporarily unavailable right now. Please try again shortly.',
-          'danger'
-        );
-      } else {
-        newOrderBtn.disabled = false;
-        newOrderBtn.textContent = `Pay ${activeFeeStr} & Submit`;
-        if (isManual) {
-          setBanner(
-            'newOrderBanner',
-            'Manual Exam selected — stored securely in our spreadsheet, emailed to our team, and proof screenshot uploaded after completion.',
-            'info'
-          );
-        } else {
-          setBanner('newOrderBanner', '');
-        }
-      }
-    }
-  }
-
   function applyConfigUi() {
     const cfg = state.config;
     if (!cfg) return;
@@ -340,7 +258,28 @@
     if (cfg.upi_payee_name) {
       $('walletCardPayee').textContent = cfg.upi_payee_name;
     }
-    applyLlModeUi();
+    $('formFeeLabel').textContent = feeStr;
+    $('formFeeBadge').textContent = feeStr;
+    $('formFeeSummary').textContent = feeStr;
+    const newOrderBtn = $('newOrderSubmitBtn');
+    const llEnabled = cfg.ll_exam_enabled !== false;
+    if (newOrderBtn) {
+      if (!llEnabled) {
+        newOrderBtn.disabled = true;
+        newOrderBtn.textContent = 'Service Temporarily Paused';
+        setBanner(
+          'newOrderBanner',
+          cfg.ll_exam_admin_disabled
+            ? 'LL Exam Pass service is temporarily paused by the administrator. Please check back soon.'
+            : 'LL Exam Pass service is temporarily unavailable right now. Please try again shortly.',
+          'danger'
+        );
+      } else {
+        newOrderBtn.disabled = false;
+        newOrderBtn.textContent = `Pay ${feeStr} & Submit`;
+        setBanner('newOrderBanner', '');
+      }
+    }
 
     const isLive = cfg.primeapi_mode === 'live';
     const sandboxNotice = $('sandboxNoticeBanner');
@@ -591,13 +530,7 @@
     if (window.SDMotion) window.SDMotion.refreshReveals();
     loadStatusSummary();
 
-    const qs = new URLSearchParams(window.location.search);
-    const urlMode = String(qs.get('mode') || '').trim().toLowerCase();
-    if (urlMode === 'manual' || urlMode === 'api') {
-      state.selectedLlMode = urlMode;
-      applyLlModeUi();
-    }
-    const urlTab = qs.get('tab');
+    const urlTab = new URLSearchParams(window.location.search).get('tab');
     if (urlTab && ['orders', 'new', 'wallet', 'svchistory', 'services', 'security'].includes(urlTab)) {
       window.setTimeout(() => navigateToSection(urlTab), 180);
     } else {
@@ -2565,18 +2498,6 @@
       $('llPhotoMeta').textContent = 'Helps the face check pass. Clear plain background, max 15 MB selected (compressed automatically to ≤1.5 MB JPEG).';
     });
 
-    ['llModeManual', 'llModeApi'].forEach((id) => {
-      const radio = $(id);
-      if (radio) {
-        radio.addEventListener('change', () => {
-          if (radio.checked) {
-            state.selectedLlMode = radio.value === 'manual' ? 'manual' : 'api';
-            applyLlModeUi();
-          }
-        });
-      }
-    });
-
     $('newOrderForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       setBanner('newOrderBanner', '');
@@ -2597,11 +2518,9 @@
             password: $('llPassword').value.trim(),
             state: $('llState').value,
             photo: state.compressedPhotoDataUri || null,
-            mode: state.selectedLlMode,
           },
         });
         $('newOrderForm').reset();
-        applyLlModeUi();
         populateStatesDropdown();
         state.compressedPhotoDataUri = null;
         $('llPhotoPreview').hidden = true;

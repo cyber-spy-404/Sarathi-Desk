@@ -564,84 +564,38 @@ function createOrderService(db, config, primeApi, walletService = null, payflow 
     };
   }
 
-  function getLlExamMode(requestedMode = null) {
-    const overrides = getServiceOverrides(db);
-    if (requestedMode === 'manual') {
-      const ov = overrides.get('ll-exam-pass-manual');
-      const adminDisabled = ov ? Boolean(ov.admin_disabled) : false;
-      return {
-        slug: 'll-exam-pass-manual',
-        requestedMode: 'manual',
-        adminDisabled,
-        upstreamAvailable: true,
-        fulfillmentMode: 'manual',
-        configuredMode: 'manual',
-        isEnabled: !adminDisabled,
-        override: ov || null,
-      };
-    }
-
-    const ov = overrides.get('ll-exam-pass');
+  function getLlExamMode() {
+    const ov = getServiceOverrides(db).get('ll-exam-pass');
     const adminDisabled = ov ? Boolean(ov.admin_disabled) : false;
     const upstreamAvailable = ov ? Boolean(ov.upstream_available) : true;
-    const configuredMode = ov && ov.fulfillment_mode === 'manual' ? 'manual' : 'api';
-
-    if (requestedMode === 'api') {
-      return {
-        slug: 'll-exam-pass',
-        requestedMode: 'api',
-        adminDisabled,
-        upstreamAvailable,
-        fulfillmentMode: 'api',
-        configuredMode,
-        isEnabled: configuredMode === 'api' && upstreamAvailable && !adminDisabled,
-        override: ov || null,
-      };
-    }
-
+    const fulfillmentMode = ov && ov.fulfillment_mode === 'manual' ? 'manual' : 'api';
     return {
       slug: 'll-exam-pass',
-      requestedMode: null,
       adminDisabled,
       upstreamAvailable,
-      fulfillmentMode: configuredMode,
-      configuredMode,
-      isEnabled: (configuredMode === 'manual' || upstreamAvailable) && !adminDisabled,
-      override: ov || null,
+      fulfillmentMode,
+      isEnabled: (fulfillmentMode === 'manual' || upstreamAvailable) && !adminDisabled,
     };
   }
 
-  async function createOrder({ userId, applicationId, dob, llPassword, state, photo, mode = null, ip }) {
-    const llMode = getLlExamMode(mode);
+  async function createOrder({ userId, applicationId, dob, llPassword, state, photo, ip }) {
+    const llMode = getLlExamMode();
     if (!llMode.isEnabled) {
-      let errMsg;
-      if (llMode.requestedMode === 'manual') {
-        errMsg = 'Manual Exam service is temporarily paused by the administrator. Please check back soon.';
-      } else if (llMode.requestedMode === 'api' && llMode.configuredMode === 'manual' && !llMode.adminDisabled) {
-        errMsg = 'Automatic (API Exam) is temporarily paused. Please choose Manual Exam instead.';
-      } else if (llMode.adminDisabled) {
-        errMsg = 'LL Exam Pass service is temporarily paused by the administrator. Please check back soon.';
-      } else {
-        errMsg = 'This service is temporarily unavailable right now. Please try again in a few minutes.';
-      }
-      return { ok: false, code: 403, error: errMsg };
+      return {
+        ok: false,
+        code: 403,
+        error: llMode.adminDisabled
+          ? 'LL Exam Pass service is temporarily paused by the administrator. Please check back soon.'
+          : 'This service is temporarily unavailable right now. Please try again in a few minutes.',
+      };
     }
 
     const isManualMode = llMode.fulfillmentMode === 'manual';
     const settings = getSettings(db);
     const userPrices = getUserServicePrices(db, userId);
-    let priceInr;
-    if (llMode.slug === 'll-exam-pass-manual') {
-      priceInr = userPrices.has('ll-exam-pass-manual')
-        ? userPrices.get('ll-exam-pass-manual')
-        : llMode.override
-          ? llMode.override.retail_price_inr
-          : settings.ll_exam_price_inr;
-    } else {
-      priceInr = userPrices.has('ll-exam-pass')
-        ? userPrices.get('ll-exam-pass')
-        : settings.ll_exam_price_inr; // Server-enforced price (per-user override or global ₹100)
-    }
+    const priceInr = userPrices.has('ll-exam-pass')
+      ? userPrices.get('ll-exam-pass')
+      : settings.ll_exam_price_inr; // Server-enforced price (per-user override or global ₹100)
     const orderCode = generateOrderCode('LL');
     const now = new Date().toISOString();
     const encPass = encryptText(llPassword, config.dataEncryptionKey);
@@ -727,7 +681,7 @@ function createOrderService(db, config, primeApi, walletService = null, payflow 
       );
 
       const manualMsg = isManualMode
-        ? 'Order received! Our team is completing your LL exam manually and will upload the completion screenshot shortly.'
+        ? 'Order received! Your LL Exam application is queued and will be updated shortly.'
         : null;
       const info = db
         .prepare(
@@ -863,7 +817,7 @@ function createOrderService(db, config, primeApi, walletService = null, payflow 
               serviceName: 'LL Exam Pass',
               orderCode,
               statusLabel: 'Request Received — Pending',
-              message: latest.primeapi_message || 'Order received! Our team is completing your LL exam manually.',
+              message: latest.primeapi_message || 'Order received! Your LL Exam application is queued and will be updated shortly.',
               amountInr: priceInr,
               state,
               portalUrl: `${config.baseUrl}/?tab=orders`,

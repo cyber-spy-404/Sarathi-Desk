@@ -251,19 +251,6 @@ function validateLlOrderInput(body) {
     return { ok: false, field: 'photo', error: photoResult.error };
   }
 
-  let mode = null;
-  if (body?.mode !== undefined && body?.mode !== null && String(body.mode).trim() !== '') {
-    const rawMode = String(body.mode).trim().toLowerCase();
-    if (rawMode !== 'manual' && rawMode !== 'api') {
-      return {
-        ok: false,
-        field: 'mode',
-        error: 'Invalid exam mode. Choose Manual Exam or Automatic (API Exam).',
-      };
-    }
-    mode = rawMode;
-  }
-
   return {
     ok: true,
     value: {
@@ -272,7 +259,6 @@ function validateLlOrderInput(body) {
       llPassword,
       state: stateInput,
       photo: photoResult.value,
-      mode,
     },
   };
 }

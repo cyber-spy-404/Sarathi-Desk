@@ -333,14 +333,14 @@ test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
     const mobileOverflow = await pageA.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
     expect(mobileOverflow).toBe(false);
 
-    // Return to Home -> Home sections restored & shows the 7 Hot Services
+    // Return to Home -> Home sections restored & shows the 6 Hot Services
     await pageA.locator('#mobileBottomNav').getByRole('button', { name: 'Home' }).click();
     await expect(pageA.locator('#appStatusSection')).toBeVisible();
     await expect(pageA.locator('#recentOrdersSection')).toBeVisible();
-    await expect(pageA.locator('#featuredServicesGrid .hot-card')).toHaveCount(7);
+    await expect(pageA.locator('#featuredServicesGrid .hot-card')).toHaveCount(6);
     await expect(pageA.locator('#serviceCategoriesList')).toHaveCount(0);
     await expect(pageA.locator('#featuredServicesGrid')).toContainText('LL Exam Pass');
-    await expect(pageA.locator('#featuredServicesGrid')).toContainText('Manual Exam');
+    await expect(pageA.locator('#featuredServicesGrid')).not.toContainText('Manual Exam');
     await expect(pageA.locator('#featuredServicesGrid')).toContainText('Voter Card Mobile Link');
     await expect(pageA.locator('#featuredServicesGrid')).toContainText('Vehicle RC PDF S1 (HD)');
     await expect(pageA.locator('#featuredServicesGrid')).toContainText('Driving Licence PDF S1');
@@ -354,13 +354,16 @@ test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
     await expect(pageA.locator('#sdNavDrawer .nav-drawer-group')).toHaveCount(23);
     await pageA.locator('#sdNavDrawer').getByRole('button', { name: /^LL Exam\b/ }).click();
     await expect(pageA.locator('#drawerCat-ll-exam')).toBeVisible();
-    await expect(pageA.locator('#drawerCat-ll-exam')).toContainText('Manual Exam');
-    await expect(pageA.locator('#drawerCat-ll-exam')).toContainText('Automatic (API Exam)');
-    await pageA.locator('#drawerCat-ll-exam').getByRole('link', { name: /Manual Exam/ }).click();
-    await expect(pageA).toHaveURL(/\/services\/ll-exam-pass-manual$/);
+    await expect(pageA.locator('#drawerCat-ll-exam')).toContainText('LL Exam Pass');
+    await expect(pageA.locator('#drawerCat-ll-exam')).not.toContainText('Manual Exam');
+    await expect(pageA.locator('#drawerCat-ll-exam')).not.toContainText('Automatic (API Exam)');
+    await pageA.locator('#drawerCat-ll-exam').getByRole('link', { name: /LL Exam Pass/ }).click();
+    await expect(pageA).toHaveURL(/\/services\/ll-exam-pass$/);
     await expect(pageA.locator('#svcLlAppId')).toBeVisible();
     await expect(pageA.locator('#svcLlState')).toHaveValue('');
     await expect(pageA.locator('#svcLlState option').first()).toHaveText('Select state');
+    await expect(pageA.locator('#svcContent')).not.toContainText('Manual Exam');
+    await expect(pageA.locator('#svcContent')).not.toContainText('Automatic (API Exam)');
     await pageA.locator('#navDrawerToggle').click();
     await pageA.locator('#sdNavDrawer').getByRole('button', { name: /^Vehicle\b/ }).click();
     await expect(pageA.locator('#drawerCat-vehicle')).toBeVisible();

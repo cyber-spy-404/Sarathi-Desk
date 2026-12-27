@@ -118,29 +118,18 @@ test('All 84 services work properly end-to-end in Sandbox mode with measured lat
       tested += 1;
     }
 
-    // 2. Dedicated LL Exam Pass service (#84 — Automatic API Exam)
+    // 2. Dedicated LL Exam Pass service (#84 — routes by admin setting)
     const llT0 = performance.now();
     const llRes = await user.req('/api/orders', {
       method: 'POST',
-      body: { application_id: '5368219526', dob: '15/08/1998', password: 'AB12CD', state: 'Uttar Pradesh', photo: validJpegUri, mode: 'api' },
+      body: { application_id: '5368219526', dob: '15/08/1998', password: 'AB12CD', state: 'Uttar Pradesh', photo: validJpegUri },
     });
     latencies.push(performance.now() - llT0);
     assert.equal(llRes.status, 201);
     assert.equal(llRes.data.data.order.order_status, 'PENDING');
     tested += 1;
 
-    // 2b. Dedicated LL Exam Manual service (#85 — Manual Exam)
-    const llManT0 = performance.now();
-    const llManRes = await user.req('/api/orders', {
-      method: 'POST',
-      body: { application_id: '5368219527', dob: '15/08/1998', password: 'EF34GH', state: 'Uttar Pradesh', photo: validJpegUri, mode: 'manual' },
-    });
-    latencies.push(performance.now() - llManT0);
-    assert.equal(llManRes.status, 201);
-    assert.equal(llManRes.data.data.order.order_status, 'PENDING');
-    tested += 1;
-
-    // 3. Dedicated LL Exam Password Reset service (#86)
+    // 3. Dedicated LL Exam Password Reset service (#85)
     const rstT0 = performance.now();
     const rstRes = await user.req(`/api/orders/${llRes.data.data.order.id}/password-reset`, { method: 'POST' });
     latencies.push(performance.now() - rstT0);
@@ -148,8 +137,8 @@ test('All 84 services work properly end-to-end in Sandbox mode with measured lat
     assert.equal(rstRes.data.data.reset.status, 'SENT');
     tested += 1;
 
-    assert.equal(tested, 86);
-    assert.equal(SERVICES.length, 86);
+    assert.equal(tested, 85);
+    assert.equal(SERVICES.length, 85);
 
     latencies.sort((a, b) => a - b);
     const totalMs = latencies.reduce((a, b) => a + b, 0);

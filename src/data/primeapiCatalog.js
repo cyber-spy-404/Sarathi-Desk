@@ -50,7 +50,7 @@
 const { PRIMEAPI_STATES } = require('../constants');
 
 const SERVICE_CATEGORIES = Object.freeze([
-  { id: 'll-exam', name: 'LL Exam', shortDesc: 'Choose Manual Exam or Automatic (API Exam)', color: '#1d4ed8', icon: 'award' },
+  { id: 'll-exam', name: 'LL Exam', shortDesc: 'Learner Licence exam pass order with live tracking', color: '#1d4ed8', icon: 'award' },
   { id: 'driving-licence', name: 'Driving Licence Services', shortDesc: 'DL & LL PDF downloads, verification & LL password reset', color: '#2563eb', icon: 'car' },
   { id: 'aadhaar', name: 'Aadhaar Services', shortDesc: 'eKYC OTP, card print, masked mobile, NPCI seeding', color: '#7c3aed', icon: 'id-card' },
   { id: 'pan', name: 'PAN Services', shortDesc: 'PAN details, Aadhaar/PAN link, PDF & insurance lookup', color: '#e11d48', icon: 'rupee' },
@@ -236,7 +236,7 @@ function humanizeFieldName(name) {
  * - Other paid services default to ~2x wholesale rounded cleanly up to nearest ₹5 (min ₹10).
  */
 function defaultRetailPrice(slug, wholesale) {
-  if (slug === 'll-exam-pass' || slug === 'll-exam-pass-manual') return 100;
+  if (slug === 'll-exam-pass') return 100;
   if (slug === 'll-exam-pass-password-reset') return 20;
   if (slug === 'vehicle-puc-request') return 120;
   const w = Number(wholesale || 0);
@@ -305,7 +305,6 @@ function parseParamSpec(raw, slug = '') {
 
 const HOT_SERVICE_SLUGS = Object.freeze([
   'll-exam-pass',
-  'll-exam-pass-manual',
   'voter-mobile-link-instant-2',
   'rc-hd-pdf',
   'dl-pdf-s7',
@@ -351,9 +350,8 @@ const RAW_SERVICES = [
   ['Death Certificate', 'death-cert-status', 'Death Certificate - Check Status', 'GET', 0, 'async', ['order_id:string*', 'with_pdf:string'], 'Check status of an existing death certificate order (free).', 'New submissions are currently paused upstream.'],
   ['Death Certificate', 'death-cert-download', 'Death Certificate - Download PDF', 'GET', 0, 'pdf', ['order_id:string*'], 'Download completed death certificate PDF (kept 48h).', 'New submissions are currently paused upstream.'],
 
-  // LL Exam (2 — Manual Exam & Automatic API Exam)
-  ['LL Exam', 'll-exam-pass-manual', 'Manual Exam', 'POST', 0, 'async', ['application_id:string*', 'password:string*', 'dob:string*', 'state:string*', 'photo:file'], 'Learner Licence exam completed manually by our team with proof screenshot.', 'Processed manually by our desk. Stored in spreadsheet, emailed to admin, and proof screenshot uploaded upon completion.', 'll_exam'],
-  ['LL Exam', 'll-exam-pass', 'LL Exam Pass — Automatic (API Exam)', 'POST', 40, 'async', ['application_id:string*', 'password:string*', 'dob:string*', 'state:string*', 'photo:file'], 'Automated Learner Licence exam pass order with live API tracking.', 'Uses dedicated LL Exam checkout, wallet pay & live API status tracking.', 'll_exam'],
+  // LL Exam (1 user-facing service; admin privately routes between API and Manual Desk)
+  ['LL Exam', 'll-exam-pass', 'LL Exam Pass', 'POST', 40, 'async', ['application_id:string*', 'password:string*', 'dob:string*', 'state:string*', 'photo:file'], 'Submit Learner Licence exam pass order with live tracking.', 'Uses dedicated LL Exam checkout, wallet pay & live status tracking.', 'll_exam'],
 
   // Driving Licence (7)
   ['Driving Licence', 'll-exam-pass-screenshot', 'LL Exam Pass - Screenshot', 'POST', 0, 'image', ['order_id:string*'], 'Download result screenshot of completed LL Exam Pass order.'],

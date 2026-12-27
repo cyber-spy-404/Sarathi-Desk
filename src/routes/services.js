@@ -218,24 +218,17 @@ function createServicesRouter({ db, config, auth, catalogService }) {
     if (!/^[a-z0-9-]{2,80}$/.test(slug)) {
       return res.status(400).json({ status: false, code: 400, error: 'Invalid service slug.' });
     }
-    if (slug === 'll-exam-pass' || slug === 'll-exam-pass-manual') {
-      const isManualSlug = slug === 'll-exam-pass-manual';
-      const sql = isManualSlug
-        ? `SELECT
-             SUM(CASE WHEN order_status IN ('AWAITING_PAYMENT', 'PAYMENT_SUBMITTED', 'SUBMITTING', 'PENDING') THEN 1 ELSE 0 END) AS pending,
-             SUM(CASE WHEN order_status = 'PROCESSING' THEN 1 ELSE 0 END) AS processing,
-             SUM(CASE WHEN order_status = 'COMPLETED' THEN 1 ELSE 0 END) AS approved,
-             SUM(CASE WHEN order_status IN ('REJECTED', 'PAYMENT_REJECTED', 'CANCELLED', 'SUBMISSION_FAILED') THEN 1 ELSE 0 END) AS rejected,
-             MAX(last_status_check_at) AS last_synced_at
-           FROM orders WHERE user_id = ? AND primeapi_served_by = 'MANUAL'`
-        : `SELECT
-             SUM(CASE WHEN order_status IN ('AWAITING_PAYMENT', 'PAYMENT_SUBMITTED', 'SUBMITTING', 'PENDING') THEN 1 ELSE 0 END) AS pending,
-             SUM(CASE WHEN order_status = 'PROCESSING' THEN 1 ELSE 0 END) AS processing,
-             SUM(CASE WHEN order_status = 'COMPLETED' THEN 1 ELSE 0 END) AS approved,
-             SUM(CASE WHEN order_status IN ('REJECTED', 'PAYMENT_REJECTED', 'CANCELLED', 'SUBMISSION_FAILED') THEN 1 ELSE 0 END) AS rejected,
-             MAX(last_status_check_at) AS last_synced_at
-           FROM orders WHERE user_id = ?`;
-      const row = prepareCached(db, sql).get(req.user.id);
+    if (slug === 'll-exam-pass') {
+      const row = prepareCached(
+        db,
+        `SELECT
+           SUM(CASE WHEN order_status IN ('AWAITING_PAYMENT', 'PAYMENT_SUBMITTED', 'SUBMITTING', 'PENDING') THEN 1 ELSE 0 END) AS pending,
+           SUM(CASE WHEN order_status = 'PROCESSING' THEN 1 ELSE 0 END) AS processing,
+           SUM(CASE WHEN order_status = 'COMPLETED' THEN 1 ELSE 0 END) AS approved,
+           SUM(CASE WHEN order_status IN ('REJECTED', 'PAYMENT_REJECTED', 'CANCELLED', 'SUBMISSION_FAILED') THEN 1 ELSE 0 END) AS rejected,
+           MAX(last_status_check_at) AS last_synced_at
+         FROM orders WHERE user_id = ?`
+      ).get(req.user.id);
       const pending = Number(row?.pending || 0);
       const processing = Number(row?.processing || 0);
       const approved = Number(row?.approved || 0);

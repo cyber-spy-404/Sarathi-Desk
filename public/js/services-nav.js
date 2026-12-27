@@ -431,7 +431,7 @@
     const searchInput = el('input', {
       type: 'search',
       class: 'nav-drawer-search-input',
-      placeholder: 'Search all 86 services…',
+      placeholder: 'Search all 85 services…',
       'aria-label': 'Filter services in menu',
       onInput: (e) => {
         drawerSearchQuery = e.target.value;

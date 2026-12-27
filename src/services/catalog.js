@@ -625,7 +625,7 @@ function createCatalogService(db, config, primeApi, mailer = null) {
       }
     }
 
-    const isLockedManual = def.customFlow === 'manual_callback' || def.slug === 'll-exam-pass-manual';
+    const isLockedManual = def.customFlow === 'manual_callback';
     const fulfillmentMode = isLockedManual
       ? 'manual'
       : ov && ov.fulfillment_mode === 'manual'
@@ -671,7 +671,7 @@ function createCatalogService(db, config, primeApi, mailer = null) {
           retailPrice = Math.round(Number(userPrices.get(s.slug)) * 100) / 100;
           isCustomUserPrice = true;
         }
-        const isLockedManual = s.customFlow === 'manual_callback' || s.slug === 'll-exam-pass-manual';
+        const isLockedManual = s.customFlow === 'manual_callback';
         const fulfillmentMode = isLockedManual
           ? 'manual'
           : ov && ov.fulfillment_mode === 'manual'
@@ -695,7 +695,8 @@ function createCatalogService(db, config, primeApi, mailer = null) {
           responseType: s.responseType,
           retailPriceInr: retailPrice,
           isCustomUserPrice,
-          fulfillmentMode,
+          // Never expose internal admin API/Manual routing for LL Exam Pass to public catalog callers.
+          fulfillmentMode: s.slug === 'll-exam-pass' ? undefined : fulfillmentMode,
           isEnabled,
           upstreamAvailable,
           featured: Boolean(s.featured),

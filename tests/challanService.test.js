@@ -13,7 +13,7 @@ const VALID_PNG_DATA_URI =
     Buffer.alloc(3000, 0),
   ]).toString('base64');
 
-test('Traffic / RTO Challan: hot service, 23 cats / 86 svcs, 2-step quote -> wallet pay -> download + anti-fraud guards', async () => {
+test('Traffic / RTO Challan: hot service, 23 cats / 85 svcs, 2-step quote -> wallet pay -> download + anti-fraud guards', async () => {
   const srv = await createTestServer();
   try {
     const userA = srv.client();
@@ -33,11 +33,11 @@ test('Traffic / RTO Challan: hot service, 23 cats / 86 svcs, 2-step quote -> wal
       body: { identifier: srv.config.adminEmail, password: srv.config.adminPassword },
     });
 
-    // 1. Catalog exposes 23 categories, 86 services, and traffic-rto-challan in Hot Services + dedicated page.
+    // 1. Catalog exposes 23 categories, 85 services, and traffic-rto-challan in Hot Services + dedicated page.
     const cat = await userA.req('/api/services/catalog');
     assert.equal(cat.status, 200);
     assert.equal(cat.data.data.totalCategories, 23);
-    assert.equal(cat.data.data.totalServices, 86);
+    assert.equal(cat.data.data.totalServices, 85);
     assert.ok(cat.data.data.featured.some((s) => s.slug === 'traffic-rto-challan'));
     assert.equal((await userA.req('/services/traffic-rto-challan')).status, 200);
 

@@ -57,7 +57,9 @@ test('LL Exam: Pause/Turn Off, Manual vs Auto API mode, Manual Completion + Scre
     assert.equal(manMode.status, 200);
     const cfgManual = await userA.req('/api/config');
     assert.equal(cfgManual.data.data.ll_exam_enabled, true);
-    assert.equal(cfgManual.data.data.ll_exam_fulfillment_mode, 'manual');
+    assert.equal(cfgManual.data.data.ll_exam_fulfillment_mode, undefined, 'Non-admin must NOT see manual vs API routing');
+    const cfgAdmin = await admin.req('/api/config');
+    assert.equal(cfgAdmin.data.data.ll_exam_fulfillment_mode, 'manual');
 
     const mockCountBefore = srv.db.prepare('SELECT COUNT(*) AS cnt FROM mock_primeapi_orders').get().cnt;
     const ord1 = await userA.req('/api/orders', {
@@ -198,27 +200,21 @@ test('LL Exam: Pause/Turn Off, Manual vs Auto API mode, Manual Completion + Scre
   }
 });
 
-test('LL Exam main category splits cleanly into Manual Exam and Automatic (API Exam) with independent controls', async () => {
+test('LL Exam exposes ONE service to users and strictly hides admin Manual vs API routing', async () => {
   const srv = await createTestServer();
   try {
     const userA = srv.client();
-    const userB = srv.client();
     const admin = srv.client();
 
     await userA.req('/api/auth/register', {
       method: 'POST',
-      body: { name: 'Split User A', email: 'splita@test.local', phone: '9888811101', password: 'Password123!' },
-    });
-    await userB.req('/api/auth/register', {
-      method: 'POST',
-      body: { name: 'Split User B', email: 'splitb@test.local', phone: '9888811102', password: 'Password123!' },
+      body: { name: 'Hidden Mode User', email: 'hidden@test.local', phone: '9888811101', password: 'Password123!' },
     });
     await admin.req('/api/admin-auth/login', {
       method: 'POST',
       body: { identifier: srv.config.adminEmail, password: srv.config.adminPassword },
     });
 
-    // Fund User A with ₹500
     const top = await userA.req('/api/wallet/topups', { method: 'POST', body: { amount: 500 } });
     await userA.req(`/api/wallet/topups/${top.data.data.topup.id}/utr`, {
       method: 'POST',
@@ -226,101 +222,55 @@ test('LL Exam main category splits cleanly into Manual Exam and Automatic (API E
     });
     await admin.req(`/api/admin/wallet-topups/${top.data.data.topup.id}/approve`, { method: 'POST' });
 
-    // 1. Catalog exposes LL Exam main category with exactly 2 sub-services.
+    // 1. Public catalog shows ONLY 1 LL Exam Pass service and hides fulfillmentMode completely.
     const cat = await userA.req('/api/services/catalog');
     const llCat = cat.data.data.categories.find((c) => c.id === 'll-exam');
-    assert.ok(llCat, 'Expected ll-exam main category');
-    assert.equal(llCat.name, 'LL Exam');
-    assert.equal(llCat.services.length, 2);
-    assert.deepEqual(llCat.services.map((s) => s.slug), ['ll-exam-pass-manual', 'll-exam-pass']);
-    assert.equal((await userA.req('/services/ll-exam-pass-manual')).status, 200);
-    assert.equal((await userA.req('/services/ll-exam-pass')).status, 200);
+    assert.ok(llCat);
+    assert.equal(llCat.services.length, 1);
+    assert.equal(llCat.services[0].slug, 'll-exam-pass');
+    assert.equal(llCat.services[0].name, 'LL Exam Pass');
+    assert.equal(llCat.services[0].fulfillmentMode, undefined);
+    assert.equal(cat.data.data.categories.flatMap((c) => c.services).some((s) => s.slug === 'll-exam-pass-manual'), false);
 
-    // 2. Manual Exam cannot be switched to PrimeAPI (422).
-    assert.equal(
-      (await admin.req('/api/admin/services/ll-exam-pass-manual', {
-        method: 'PATCH',
-        body: { fulfillment_mode: 'api', retail_price_inr: 125 },
-      })).status,
-      422
-    );
-    assert.equal(
-      (await admin.req('/api/admin/services/ll-exam-pass-manual', {
-        method: 'PATCH',
-        body: { retail_price_inr: 125, is_enabled: true },
-      })).status,
-      200
-    );
+    // 2. Non-admin /api/config hides fulfillment mode; admin receives it.
+    const anonCfg = await srv.client().req('/api/config');
+    assert.equal(anonCfg.data.data.ll_exam_fulfillment_mode, undefined);
+    const userCfg = await userA.req('/api/config');
+    assert.equal(userCfg.data.data.ll_exam_fulfillment_mode, undefined);
+    assert.equal(userCfg.data.data.ll_exam_manual_enabled, undefined);
+    const admCfg = await admin.req('/api/config');
+    assert.equal(admCfg.data.data.ll_exam_fulfillment_mode, 'api');
 
-    // 3. Invalid mode rejected (422).
-    assert.equal(
-      (await userA.req('/api/orders', {
-        method: 'POST',
-        body: { application_id: '7200000001', dob: '15/09/1999', password: 'AB12CD', state: 'Delhi', mode: 'free' },
-      })).status,
-      422
-    );
-
-    // 4. Explicit mode='manual' queues locally (zero PrimeAPI call) & charges server price (ignores spoofed price).
+    // 3. Admin triggers Manual Mode -> client spoofing mode='api' is ignored, routes manually with neutral user copy.
+    await admin.req('/api/admin/services/ll-exam-pass', {
+      method: 'PATCH',
+      body: { fulfillment_mode: 'manual', is_enabled: true },
+    });
     const mockBefore = srv.db.prepare('SELECT COUNT(*) AS cnt FROM mock_primeapi_orders').get().cnt;
     const manOrd = await userA.req('/api/orders', {
       method: 'POST',
-      body: {
-        application_id: '7200000002',
-        dob: '15/09/1999',
-        password: 'AB12CD',
-        state: 'Delhi',
-        mode: 'manual',
-        price_charged_inr: 0,
-      },
+      body: { application_id: '7200000002', dob: '15/09/1999', password: 'AB12CD', state: 'Delhi', mode: 'api' },
     });
     assert.equal(manOrd.status, 201);
     assert.equal(manOrd.data.data.order.primeapi_order_id, null);
-    assert.equal(manOrd.data.data.order.price_charged_inr, 125);
-    assert.equal(manOrd.data.data.wallet_balance_inr, 375);
+    assert.equal(manOrd.data.data.order.primeapi_served_by, undefined);
+    assert.equal(/manual/i.test(manOrd.data.data.order.primeapi_message || ''), false);
     assert.equal(srv.db.prepare('SELECT COUNT(*) AS cnt FROM mock_primeapi_orders').get().cnt, mockBefore);
+    const mq = await admin.req('/api/admin/manual-queue');
+    assert.equal(mq.data.data.ll_orders.some((o) => o.id === manOrd.data.data.order.id), true);
 
-    // 5. Explicit mode='api' dispatches to PrimeAPI even when ll-exam-pass-manual is paused independently.
-    await admin.req('/api/admin/services/ll-exam-pass-manual', {
+    // 4. Admin switches back to API Mode -> client spoofing mode='manual' is ignored, routes to PrimeAPI.
+    await admin.req('/api/admin/services/ll-exam-pass', {
       method: 'PATCH',
-      body: { is_enabled: false },
+      body: { fulfillment_mode: 'api', is_enabled: true },
     });
-    assert.equal(
-      (await userA.req('/api/orders', {
-        method: 'POST',
-        body: { application_id: '7200000003', dob: '15/09/1999', password: 'CD34EF', state: 'Delhi', mode: 'manual' },
-      })).status,
-      403
-    );
     const apiOrd = await userA.req('/api/orders', {
       method: 'POST',
-      body: { application_id: '7200000004', dob: '15/09/1999', password: 'EF56GH', state: 'Delhi', mode: 'api' },
+      body: { application_id: '7200000004', dob: '15/09/1999', password: 'EF56GH', state: 'Delhi', mode: 'manual' },
     });
     assert.equal(apiOrd.status, 201);
     assert.ok(apiOrd.data.data.order.primeapi_order_id);
-    assert.equal(apiOrd.data.data.order.price_charged_inr, 100);
     assert.equal(srv.db.prepare('SELECT COUNT(*) AS cnt FROM mock_primeapi_orders').get().cnt, mockBefore + 1);
-
-    // 6. Per-service status on ll-exam-pass-manual counts ONLY manual orders & enforces IDOR isolation.
-    const manStatA = await userA.req('/api/services/ll-exam-pass-manual/status');
-    assert.equal(manStatA.status, 200);
-    assert.equal(manStatA.data.data.total, 1);
-    assert.equal(manStatA.data.data.pending, 1);
-    const manStatB = await userB.req('/api/services/ll-exam-pass-manual/status');
-    assert.equal(manStatB.data.data.total, 0);
-
-    // 7. When legacy toggle switches ll-exam-pass to manual, explicit mode='api' refuses honestly (403).
-    await admin.req('/api/admin/services/ll-exam-pass', {
-      method: 'PATCH',
-      body: { fulfillment_mode: 'manual' },
-    });
-    assert.equal(
-      (await userA.req('/api/orders', {
-        method: 'POST',
-        body: { application_id: '7200000005', dob: '15/09/1999', password: 'GH78IJ', state: 'Delhi', mode: 'api' },
-      })).status,
-      403
-    );
   } finally {
     await srv.close();
   }

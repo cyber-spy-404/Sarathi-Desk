@@ -1661,7 +1661,7 @@
               el(
                 'div',
                 { class: 'row', style: 'gap:6px;align-items:center;' },
-                el('span', { style: 'font-weight:700;', text: 'LL Exam — Manual Exam' }),
+                el('span', { style: 'font-weight:700;', text: 'LL Exam Pass' }),
                 el('span', { class: 'badge badge-warn', text: o.order_status })
               ),
               renderInputChips('', [

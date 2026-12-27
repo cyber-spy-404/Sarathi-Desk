@@ -6,13 +6,11 @@ const { createTestServer } = require('./helpers');
 const { SERVICE_CATEGORIES, SERVICES, CATALOG_BY_SLUG } = require('../src/data/primeapiCatalog');
 const { validateServiceParams } = require('../src/services/catalog');
 
-test('Catalog integrity: 23 main categories, 86 unique allowlisted sub-services, zero duplicate slugs', () => {
+test('Catalog integrity: 23 main categories, 85 unique allowlisted sub-services, zero duplicate slugs', () => {
   assert.equal(SERVICE_CATEGORIES.length, 23);
-  assert.equal(SERVICES.length, 86);
-  assert.equal(CATALOG_BY_SLUG.size, 86);
-  assert.equal(CATALOG_BY_SLUG.get('ll-exam-pass-manual').categoryId, 'll-exam');
-  assert.equal(CATALOG_BY_SLUG.get('ll-exam-pass-manual').customFlow, 'll_exam');
-  assert.equal(CATALOG_BY_SLUG.get('ll-exam-pass-manual').defaultRetailPriceInr, 100);
+  assert.equal(SERVICES.length, 85);
+  assert.equal(CATALOG_BY_SLUG.size, 85);
+  assert.equal(CATALOG_BY_SLUG.get('ll-exam-pass-manual'), undefined);
   assert.equal(CATALOG_BY_SLUG.get('ll-exam-pass').categoryId, 'll-exam');
   assert.equal(CATALOG_BY_SLUG.get('traffic-rto-challan').customFlow, 'manual_callback');
   assert.equal(CATALOG_BY_SLUG.get('ll-exam-pass-status'), undefined);
@@ -56,11 +54,11 @@ test('Full Catalog API E2E: public catalog hides wholesale, wallet deduction, PD
     const userB = srv.client();
     const admin = srv.client();
 
-    // 1. Public catalog exposes 23 categories + 86 services, NEVER wholesale costs or API keys
+    // 1. Public catalog exposes 23 categories + 85 services, NEVER wholesale costs or API keys
     const catRes = await userA.req('/api/services/catalog');
     assert.equal(catRes.status, 200);
     assert.equal(catRes.data.data.totalCategories, 23);
-    assert.equal(catRes.data.data.totalServices, 86);
+    assert.equal(catRes.data.data.totalServices, 85);
     assert.equal(JSON.stringify(catRes.data).includes('wholesalePriceInr'), false);
     assert.equal(JSON.stringify(catRes.data).includes('primeapiApiKey'), false);
 
@@ -285,7 +283,7 @@ test('Full Catalog API E2E: public catalog hides wholesale, wallet deduction, PD
     assert.equal((await userA.req('/api/admin/services')).status, 403);
     const admList = await admin.req('/api/admin/services');
     assert.equal(admList.status, 200);
-    assert.equal(admList.data.data.services.length, 86);
+    assert.equal(admList.data.data.services.length, 85);
 
     await admin.req('/api/admin/services/rc-details-s7', {
       method: 'PATCH',
