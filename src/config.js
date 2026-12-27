@@ -204,6 +204,17 @@ function createConfig(overrides = {}) {
     })(),
     resendApiKey: String(env.RESEND_API_KEY || '').trim(),
     brevoApiKey: String(env.BREVO_API_KEY || '').trim(),
+    isRender: String(env.RENDER || '').trim().toLowerCase() === 'true',
+    mailRelayToken: String(env.MAIL_RELAY_TOKEN || '').trim(),
+    mailRelayMode: (() => {
+      const m = String(env.MAIL_RELAY_MODE || 'auto').trim().toLowerCase();
+      return m === 'queue' || m === 'direct' ? m : 'auto';
+    })(),
+    githubDispatchToken: String(env.GITHUB_DISPATCH_TOKEN || '').trim(),
+    githubRepo: (() => {
+      const r = String(env.GITHUB_REPO || '').trim();
+      return /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(r) ? r : '';
+    })(),
     paymentApprovalEmails: (() => {
       const raw = String(env.PAYMENT_APPROVAL_EMAIL || 'mdaswifrezasarkar@gmail.com');
       const out = [];

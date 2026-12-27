@@ -160,19 +160,32 @@ function parseSenderIdentity(rawFrom) {
   return { formatted: safe, email, name: name || 'SarathiDesk' };
 }
 
-function createMailer(config) {
+const SMTP_BLOCKED_ERR_RE = /timeout|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH|ECONNRESET|socket hang up/i;
+const SMTP_BLOCK_CACHE_MS = 120 * 1000;
+
+function createMailer(config, { mailQueue = null } = {}) {
   const cfg = config.smtp || {};
   const sender = parseSenderIdentity(cfg.from);
   const resendApiKey = String(config.resendApiKey || '').trim();
   const brevoApiKey = String(config.brevoApiKey || '').trim();
+  const relayMode = config.mailRelayMode === 'queue' || config.mailRelayMode === 'direct' ? config.mailRelayMode : 'auto';
+  const relayReady = Boolean(mailQueue && mailQueue.relayConfigured);
+  const useRelayPrimary =
+    relayReady &&
+    (relayMode === 'queue' || (relayMode === 'auto' && (Boolean(config.isRender) || !cfg.host)));
+  const useRelayFallback = relayReady && relayMode === 'auto' && !useRelayPrimary && Boolean(cfg.host);
+  let smtpBlockedUntil = 0;
+
   const provider =
     resendApiKey && sender
       ? 'resend'
       : brevoApiKey && sender
         ? 'brevo'
-        : cfg.host && sender
-          ? 'smtp'
-          : 'none';
+        : useRelayPrimary
+          ? 'relay'
+          : cfg.host && sender
+            ? 'smtp'
+            : 'none';
   const enabled = provider !== 'none';
 
   async function sendViaResend({ toAddrs, safeSubject, text, html, safeAttachments }) {
@@ -239,14 +252,20 @@ function createMailer(config) {
   async function sendMail({ to, subject, text, html, attachments = [] }) {
     if (!enabled) return { ok: false, skipped: true, error: 'Email transport is not configured.' };
     const toAddrs = extractAddrList(to);
-    const fromAddr = sender ? sender.email : null;
-    if (!toAddrs.length || !fromAddr) return { ok: false, error: 'Invalid email address.' };
+    if (!toAddrs.length) return { ok: false, error: 'Invalid email address.' };
 
-    const safeFrom = sender.formatted;
     const safeSubject = sanitizeHeader(subject, 160);
     const safeAttachments = Array.isArray(attachments)
       ? attachments.map(sanitizeAttachment).filter(Boolean)
       : [];
+
+    if (provider === 'relay') {
+      return mailQueue.enqueueMail({ to: toAddrs, subject: safeSubject, text, html, attachments: safeAttachments });
+    }
+
+    const fromAddr = sender ? sender.email : null;
+    if (!fromAddr) return { ok: false, error: 'Invalid email address.' };
+    const safeFrom = sender.formatted;
 
     if (provider === 'resend' || provider === 'brevo') {
       try {
@@ -257,6 +276,12 @@ function createMailer(config) {
         return { ok: false, error: `${provider} request failed: ${sanitizeHeader(err?.message || 'network error', 120)}` };
       }
     }
+
+    // Auto-route straight to relay queue while outbound SMTP is cached as blocked (RGU Notices pattern).
+    if (useRelayFallback && Date.now() < smtpBlockedUntil) {
+      return mailQueue.enqueueMail({ to: toAddrs, subject: safeSubject, text, html, attachments: safeAttachments });
+    }
+
     const isLoopback = ['127.0.0.1', 'localhost', '::1'].includes(String(cfg.host).toLowerCase());
     const useImplicitTls = Boolean(cfg.secure) || Number(cfg.port) === 465;
     // Never allow plaintext SMTP auth to remote hosts in production even if SMTP_REQUIRE_TLS=0.
@@ -390,7 +415,12 @@ function createMailer(config) {
       } catch {
         // Ignore.
       }
-      return { ok: false, error: err?.message || 'SMTP send failed.' };
+      const errMsg = err?.message || 'SMTP send failed.';
+      if (useRelayFallback && SMTP_BLOCKED_ERR_RE.test(errMsg)) {
+        smtpBlockedUntil = Date.now() + SMTP_BLOCK_CACHE_MS;
+        return mailQueue.enqueueMail({ to: toAddrs, subject: safeSubject, text, html, attachments: safeAttachments });
+      }
+      return { ok: false, error: errMsg };
     }
   }
 
@@ -707,6 +737,7 @@ function createMailer(config) {
   return {
     enabled,
     provider,
+    relayFallback: useRelayFallback,
     sendMail,
     sendPasswordResetEmail,
     sendPaymentApprovalEmail,

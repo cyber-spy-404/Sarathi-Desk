@@ -63,6 +63,16 @@ services:
         sync: false
       - key: BREVO_API_KEY
         sync: false
+      # Own-Gmail Relay via GitHub Actions (RGU Notices pattern — no Brevo/Resend needed).
+      # Put SMTP_USER/SMTP_PASS (Gmail App Password) in GitHub Actions Secrets only.
+      - key: MAIL_RELAY_MODE
+        value: auto
+      - key: MAIL_RELAY_TOKEN
+        sync: false
+      - key: GITHUB_DISPATCH_TOKEN
+        sync: false
+      - key: GITHUB_REPO
+        sync: false
       - key: SUPPORT_WHATSAPP_NUMBER
         sync: false
       - key: ORDER_RETENTION_DAYS

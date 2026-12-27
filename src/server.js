@@ -8,7 +8,7 @@ const { cleanupExpiredResetTokens } = require('./services/passwordReset');
 function main() {
   const config = createConfig();
   const { db, bootstrapAdminInfo } = openDatabase(config);
-  const { app, primeApi, auth, qrLogin, orderService, catalogSync, mailer } = createApp(config, db);
+  const { app, primeApi, auth, qrLogin, orderService, catalogSync, mailer, mailQueue } = createApp(config, db);
 
   const server = app.listen(config.port, () => {
     console.log(`\nSarathiDesk LL Exam Portal running at ${config.baseUrl}`);
@@ -19,9 +19,11 @@ function main() {
       ? 'RESEND (HTTPS API)'
       : mailer.provider === 'brevo'
         ? 'BREVO (HTTPS API)'
-        : mailer.provider === 'smtp'
-          ? `SMTP (${config.smtp.host}:${config.smtp.port})`
-          : 'DISABLED (set RESEND_API_KEY, BREVO_API_KEY, or SMTP_* envs)';
+        : mailer.provider === 'relay'
+          ? `RELAY (Encrypted Queue -> GitHub Actions -> Own Gmail${mailQueue.canDispatch ? ', instant dispatch' : ', cron sweep'})`
+          : mailer.provider === 'smtp'
+            ? `SMTP (${config.smtp.host}:${config.smtp.port}${mailer.relayFallback ? ' + Relay fallback' : ''})`
+            : 'DISABLED (set MAIL_RELAY_TOKEN, SMTP_*, RESEND_API_KEY, or BREVO_API_KEY)';
     console.log(`Mail Transport: ${mailInfo}`);
     if (config.baseUrl.includes('localhost') && config.isProd) {
       console.log('WARNING: APP_BASE_URL is not set to your public HTTPS domain (email links will point to localhost).');
@@ -83,6 +85,11 @@ function main() {
       orderService.cleanupExpiredPhotos(config.orderRetentionDays || 7);
       if (Date.now() - lastRetentionRunMs >= 15 * 60 * 1000) {
         runRetentionSweep();
+        try {
+          mailQueue.pruneOldRows();
+        } catch {
+          // Ignore queue prune failure.
+        }
       }
       try {
         const whCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();

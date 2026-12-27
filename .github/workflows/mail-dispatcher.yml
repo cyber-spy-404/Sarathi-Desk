@@ -1,0 +1,45 @@
+name: SarathiDesk Gmail Mail Dispatcher
+
+on:
+  repository_dispatch:
+    types: [mail_dispatch]
+  schedule:
+    # Safety sweep every 30 min (fits inside 2,000 free min/mo even on private repos;
+    # instant delivery happens via repository_dispatch when an email is queued).
+    # For zero-sleep Render keep-alive, point UptimeRobot / cron-job.org at /api/health every 10 min.
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: sarathidesk-mail-dispatcher
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  dispatch-pending-mail:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Dispatch Queued Emails via Own Gmail SMTP
+        env:
+          WEBAPP_URL: ${{ secrets.WEBAPP_URL }}
+          MAIL_RELAY_TOKEN: ${{ secrets.MAIL_RELAY_TOKEN }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST || 'smtp.gmail.com' }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT || '587' }}
+          SMTP_SECURE: ${{ secrets.SMTP_SECURE || '0' }}
+          SMTP_REQUIRE_TLS: ${{ secrets.SMTP_REQUIRE_TLS || '1' }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+        run: node scripts/dispatch-mail-queue.js

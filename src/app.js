@@ -10,6 +10,7 @@ const { createAntiTamperMiddleware, rejectPrototypePollution } = require('./midd
 const { createRateLimiter } = require('./middleware/rateLimit');
 const { compressResponse } = require('./middleware/compress');
 const { createQrLoginService } = require('./services/qrLogin');
+const { createMailQueueService } = require('./services/mailQueue');
 const { createMailer } = require('./services/mailer');
 const { createWalletService } = require('./services/wallet');
 const { createOrderService } = require('./services/orders');
@@ -21,6 +22,7 @@ const { createOrdersRouter } = require('./routes/orders');
 const { createServicesRouter } = require('./routes/services');
 const { createWalletRouter } = require('./routes/wallet');
 const { createPayflowWebhookRouter } = require('./routes/webhooks');
+const { createMailRelayRouter } = require('./routes/mailRelay');
 const { createAdminRouter } = require('./routes/admin');
 
 function createApp(config, db) {
@@ -72,7 +74,8 @@ function createApp(config, db) {
   const payflow = createPayflowClient(config);
   const auth = createAuthMiddleware(db, config);
   const qrLogin = createQrLoginService(db, config);
-  const mailer = createMailer(config);
+  const mailQueue = createMailQueueService(db, config);
+  const mailer = createMailer(config, { mailQueue });
   const walletService = createWalletService(db, config, payflow, mailer);
   const orderService = createOrderService(db, config, primeApi, walletService, payflow, mailer);
   const catalogService = createCatalogService(db, config, primeApi, mailer);
@@ -97,6 +100,7 @@ function createApp(config, db) {
     skipFn: (req) =>
       req.path === '/health' ||
       req.path.startsWith('/webhooks/') ||
+      req.path.startsWith('/mail-relay/') ||
       (config.nodeEnv === 'test' && !config.enableRateLimitInTest),
     message: 'Rate limit exceeded (120 requests/minute). Please slow down and retry shortly.',
   });
@@ -121,6 +125,7 @@ function createApp(config, db) {
     });
   });
 
+  app.use('/api/mail-relay', createMailRelayRouter({ config, mailQueue }));
   app.use('/api', createAuthRouter({ db, config, primeApi, payflow, auth, qrLogin, mailer }));
   app.use('/api/orders', createOrdersRouter({ db, config, auth, orderService }));
   app.use('/api/services', createServicesRouter({ db, config, auth, catalogService }));
@@ -252,7 +257,7 @@ function createApp(config, db) {
     return res.status(500).json({ status: false, code: 500, error: 'Internal server error.' });
   });
 
-  return { app, primeApi, auth, qrLogin, walletService, orderService, catalogService, catalogSync, mailer };
+  return { app, primeApi, auth, qrLogin, walletService, orderService, catalogService, catalogSync, mailer, mailQueue };
 }
 
 module.exports = { createApp };
