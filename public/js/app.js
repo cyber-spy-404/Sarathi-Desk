@@ -27,6 +27,8 @@
     transactions: [],
     orders: [],
     allOrders: [],
+    allServiceOrders: [],
+    allOrdersCombined: [],
     resets: [],
     compressedPhotoDataUri: null,
     qrPollTimer: null,
@@ -574,13 +576,23 @@
   }
 
   /**
-   * Matches an LL Exam order against a bucket key or exact status in O(1).
+   * Matches any order (LL Exam or catalog service) against a bucket key or exact status in O(1).
    * Shared between client-side instant filter and empty-state messaging.
    */
   function matchesOrderBucket(order, filterVal) {
     const f = String(filterVal || '').trim().toUpperCase();
     if (!f) return true;
-    const st = String(order?.order_status || '').toUpperCase();
+    const isSvc = order && order._kind === 'svc';
+    const st = String(isSvc ? order.status : order?.order_status || '').toUpperCase();
+    if (isSvc) {
+      if (f === 'GROUP_PENDING') return st === 'SUBMITTING' || st === 'PENDING';
+      if (f === 'GROUP_PROCESSING') return st === 'PROCESSING';
+      if (f === 'GROUP_APPROVED') return st === 'SUCCESS';
+      if (f === 'GROUP_REJECTED') return st === 'FAILED' || st === 'REFUNDED';
+      if (f === 'COMPLETED') return st === 'SUCCESS';
+      if (f === 'REJECTED') return st === 'FAILED' || st === 'REFUNDED';
+      return st === f;
+    }
     if (f === 'GROUP_PENDING') return st === 'AWAITING_PAYMENT' || st === 'PAYMENT_SUBMITTED' || st === 'SUBMITTING' || st === 'PENDING';
     if (f === 'GROUP_PROCESSING') return st === 'PROCESSING';
     if (f === 'GROUP_APPROVED') return st === 'COMPLETED';
@@ -591,14 +603,23 @@
   function matchesOrderQuery(order, rawQuery) {
     const q = String(rawQuery || '').trim().toLowerCase();
     if (!q) return true;
-    return [order?.order_code, order?.application_id, order?.dob, order?.utr, order?.primeapi_order_id]
-      .some((v) => v !== null && v !== undefined && String(v).toLowerCase().includes(q));
+    return [
+      order?.order_code,
+      order?.service_name,
+      order?.service_slug,
+      order?.request_summary,
+      order?.challan_state,
+      order?.application_id,
+      order?.dob,
+      order?.utr,
+      order?.primeapi_order_id,
+    ].some((v) => v !== null && v !== undefined && String(v).toLowerCase().includes(q));
   }
 
   function applyOrdersFilter() {
     const st = $('orderStatusFilter')?.value || '';
     const q = $('orderSearchInput')?.value || '';
-    state.orders = state.allOrders.filter((o) => matchesOrderBucket(o, st) && matchesOrderQuery(o, q));
+    state.orders = state.allOrdersCombined.filter((o) => matchesOrderBucket(o, st) && matchesOrderQuery(o, q));
     renderOrdersTable();
   }
 
@@ -609,7 +630,7 @@
       const wrap = el('div', { class: 'table-wrap' });
       const tbl = el('table');
       tbl.appendChild(
-        el('thead', {}, el('tr', {}, ['Order', 'Application', 'Amount', 'Status', 'Updated', 'Actions'].map((h) => el('th', { text: h }))))
+        el('thead', {}, el('tr', {}, ['Order Code', 'Service & Details', 'Payment', 'Status', 'Updated (IST)', 'Actions'].map((h) => el('th', { text: h }))))
       );
       tbl.appendChild(renderSkeletonRows(6, 3));
       wrap.appendChild(tbl);
@@ -623,12 +644,30 @@
     state.ordersAbortController = controller;
 
     try {
-      // Fetch unfiltered user order list once (bounded LIMIT 200) so bucket/search switches
-      // execute synchronously in O(n) with 0 network round-trips and never wipe tab counts or Home feed.
-      const res = await request('/api/orders', { signal: controller.signal });
+      // Fetch both LL Exam orders and all catalog service orders in parallel so My Orders
+      // genuinely tracks every service in one unified, synchronously filtered list.
+      const [llSettled, svcSettled] = await Promise.allSettled([
+        request('/api/orders', { signal: controller.signal }),
+        request('/api/services/orders', { signal: controller.signal }),
+      ]);
       if (state.ordersAbortController !== controller) return;
-      state.allOrders = res.data.orders || [];
-      state.resets = res.data.password_resets || [];
+      if (llSettled.status === 'rejected' && llSettled.reason?.name === 'AbortError') return;
+      if (llSettled.status === 'rejected' && svcSettled.status === 'rejected') {
+        throw llSettled.reason || svcSettled.reason;
+      }
+      if (llSettled.status === 'fulfilled') {
+        state.allOrders = llSettled.value?.data?.orders || [];
+        state.resets = llSettled.value?.data?.password_resets || [];
+      }
+      if (svcSettled.status === 'fulfilled') {
+        state.allServiceOrders = svcSettled.value?.data?.orders || [];
+      }
+      const combined = [
+        ...state.allOrders.map((o) => ({ ...o, _kind: 'll', _ts: Date.parse(o.updated_at || o.created_at || 0) || 0 })),
+        ...state.allServiceOrders.map((o) => ({ ...o, _kind: 'svc', _ts: Date.parse(o.updated_at || o.created_at || 0) || 0 })),
+      ];
+      combined.sort((a, b) => b._ts - a._ts);
+      state.allOrdersCombined = combined;
       applyOrdersFilter();
       renderResetsTable();
       updateKpis();
@@ -640,33 +679,37 @@
 
   function updateKpis() {
     const orders = state.allOrders;
+    const totalAll = state.allOrdersCombined.length;
     const animate = window.SDMotion && window.SDMotion.animateNumber;
     const setInt = (node, val) => {
       if (!node) return;
       if (animate) animate(node, val, { formatter: (v) => String(Math.round(v)), durationMs: 280 });
       else node.textContent = String(val);
     };
-    setInt($('kpiTotalOrders'), orders.length);
-    $('ordersTabCount').textContent = String(orders.length);
+    setInt($('kpiTotalOrders'), totalAll);
+    $('ordersTabCount').textContent = String(totalAll);
     $('resetsTabCount').textContent = String(state.resets.length);
-    const activeCnt = orders.filter((o) =>
+    const activeLl = orders.filter((o) =>
       ['AWAITING_PAYMENT', 'PAYMENT_SUBMITTED', 'SUBMITTING', 'PENDING', 'PROCESSING'].includes(o.order_status)
     ).length;
+    const activeSvc = state.allServiceOrders.filter((o) =>
+      ['SUBMITTING', 'PENDING', 'PROCESSING'].includes(o.status)
+    ).length;
+    const activeCnt = activeLl + activeSvc;
     setInt($('kpiActiveOrders'), activeCnt);
-    setInt(
-      $('kpiCompletedOrders'),
-      orders.filter((o) => o.order_status === 'COMPLETED').length
-    );
+    const doneLl = orders.filter((o) => o.order_status === 'COMPLETED').length;
+    const doneSvc = state.allServiceOrders.filter((o) => o.status === 'SUCCESS').length;
+    setInt($('kpiCompletedOrders'), doneLl + doneSvc);
 
     const qaOrdersBadge = $('qaOrdersBadge');
     if (qaOrdersBadge) {
-      qaOrdersBadge.textContent = String(orders.length);
-      qaOrdersBadge.hidden = orders.length === 0;
+      qaOrdersBadge.textContent = String(totalAll);
+      qaOrdersBadge.hidden = totalAll === 0;
     }
     const navOrdersCount = $('navOrdersCount');
     if (navOrdersCount) {
-      navOrdersCount.textContent = orders.length > 99 ? '99+' : String(orders.length);
-      navOrdersCount.hidden = orders.length === 0;
+      navOrdersCount.textContent = totalAll > 99 ? '99+' : String(totalAll);
+      navOrdersCount.hidden = totalAll === 0;
     }
     const bellCount = $('heroBellCount');
     if (bellCount) {
@@ -715,17 +758,16 @@
     setInt('kpiProcessingCount', summary.processing);
     setInt('kpiApprovedCount', summary.approved);
     setInt('kpiRejectedCount', summary.rejected);
-    const ll = summary.breakdown && summary.breakdown.ll_orders ? summary.breakdown.ll_orders : summary;
-    const llTotal = Number(ll.pending || 0) + Number(ll.processing || 0) + Number(ll.approved || 0) + Number(ll.rejected || 0);
+    const combinedTotal = Number(summary.pending || 0) + Number(summary.processing || 0) + Number(summary.approved || 0) + Number(summary.rejected || 0);
     const setPlain = (id, v) => {
       const n = $(id);
       if (n) n.textContent = String(Number(v || 0));
     };
-    setPlain('orderPillAll', llTotal);
-    setPlain('orderPillPending', ll.pending);
-    setPlain('orderPillProcessing', ll.processing);
-    setPlain('orderPillApproved', ll.approved);
-    setPlain('orderPillRejected', ll.rejected);
+    setPlain('orderPillAll', combinedTotal);
+    setPlain('orderPillPending', summary.pending);
+    setPlain('orderPillProcessing', summary.processing);
+    setPlain('orderPillApproved', summary.approved);
+    setPlain('orderPillRejected', summary.rejected);
     const meta = $('statusSyncMeta');
     if (meta) {
       meta.textContent = summary.last_provider_sync_at
@@ -979,12 +1021,11 @@
         renderEmptyState({
           iconPaths: ['M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9', 'M13.73 21a2 2 0 0 1-3.46 0'],
           title: 'No notifications yet',
-          description: 'Updates for your LL Exam orders, wallet credits, and password resets will appear here.',
-          ctaLabel: 'Create LL Exam Order',
+          description: 'Updates for your orders, wallet credits, and password resets will appear here.',
+          ctaLabel: 'Browse Services',
           onCta: () => {
             closeModal();
-            activateDashTab('new');
-            $('dashPanelNew').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            window.location.href = '/services';
           },
         })
       );
@@ -1049,13 +1090,13 @@
         tone: 'pending',
         iconPaths: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M12 6v6l4 2'],
         title: 'No pending orders',
-        description: 'All your LL Exam orders have moved past the pending queue.',
+        description: 'All your orders have moved past the pending queue.',
       },
       PENDING: {
         tone: 'pending',
         iconPaths: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M12 6v6l4 2'],
         title: 'No pending orders',
-        description: 'No LL Exam orders are currently waiting in the queue.',
+        description: 'No orders are currently waiting in the queue.',
       },
       SUBMITTING: {
         tone: 'pending',
@@ -1067,7 +1108,7 @@
         tone: 'pending',
         iconPaths: ['M21 12V7H5a2 2 0 0 1 0-4h14v4', 'M3 5v14a2 2 0 0 0 2 2h16v-5'],
         title: 'No unpaid orders',
-        description: 'Every LL Exam order has already been paid from your wallet.',
+        description: 'Every order has already been paid from your wallet.',
       },
       PAYMENT_SUBMITTED: {
         tone: 'pending',
@@ -1091,25 +1132,25 @@
         tone: 'approved',
         iconPaths: ['M22 11.08V12a10 10 0 1 1-5.93-9.14', 'M22 4L12 14.01l-3-3'],
         title: 'No approved orders',
-        description: 'Completed LL Exam orders and downloadable screenshots will appear here.',
+        description: 'Completed orders and downloadable documents will appear here.',
       },
       COMPLETED: {
         tone: 'approved',
         iconPaths: ['M22 11.08V12a10 10 0 1 1-5.93-9.14', 'M22 4L12 14.01l-3-3'],
         title: 'No completed orders',
-        description: 'Completed LL Exam orders and downloadable screenshots will appear here.',
+        description: 'Completed orders and downloadable documents will appear here.',
       },
       GROUP_REJECTED: {
         tone: 'rejected',
         iconPaths: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M15 9l-6 6M9 9l6 6'],
         title: 'No rejected orders',
-        description: 'None of your LL Exam orders were rejected or refunded.',
+        description: 'None of your orders were rejected or refunded.',
       },
       REJECTED: {
         tone: 'rejected',
         iconPaths: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M15 9l-6 6M9 9l6 6'],
         title: 'No rejected orders',
-        description: 'None of your LL Exam orders are marked rejected.',
+        description: 'None of your orders are marked rejected.',
       },
       PAYMENT_REJECTED: {
         tone: 'rejected',
@@ -1121,7 +1162,7 @@
         tone: 'rejected',
         iconPaths: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M15 9l-6 6M9 9l6 6'],
         title: 'No cancelled orders',
-        description: 'No LL Exam orders have been cancelled.',
+        description: 'No orders have been cancelled.',
       },
       SUBMISSION_FAILED: {
         tone: 'rejected',
@@ -1139,7 +1180,7 @@
     if (!state.orders.length) {
       const statusVal = $('orderStatusFilter')?.value || '';
       const searchVal = $('orderSearchInput')?.value || '';
-      const hasAnyOrders = state.allOrders.length > 0;
+      const hasAnyOrders = state.allOrdersCombined.length > 0;
       const spec = hasAnyOrders || statusVal || searchVal.trim()
         ? getOrderEmptyStateSpec(statusVal, searchVal)
         : null;
@@ -1164,10 +1205,12 @@
         container.appendChild(
           renderEmptyState({
             iconPaths: ['M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z', 'M14 2v6h6', 'M9 15l2 2 4-4'],
-            title: 'No LL Exam orders yet',
-            description: 'Place your first ₹100 LL Exam order directly from your wallet and track live status updates here.',
-            ctaLabel: 'Create LL Exam Order',
-            onCta: () => activateDashTab('new'),
+            title: 'No orders yet',
+            description: 'Place your first service order from your wallet and track live status updates here.',
+            ctaLabel: 'Browse Services',
+            onCta: () => {
+              window.location.href = '/services';
+            },
           })
         );
       }
@@ -1183,7 +1226,7 @@
         el(
           'tr',
           {},
-          ['Order Code', 'Application Details', 'Payment', 'Status', 'Updated (IST)', 'Actions'].map((h) =>
+          ['Order Code', 'Service & Details', 'Payment', 'Status', 'Updated (IST)', 'Actions'].map((h) =>
             el('th', { text: h })
           )
         )
@@ -1193,6 +1236,55 @@
     const tbody = el('tbody');
     const ordersPreview = sliceForPreview(state.orders, { expanded: state.expandedLists.orders, limit: 5 });
     for (const o of ordersPreview.visible) {
+      if (o._kind === 'svc') {
+        const isChallan = o.service_slug === 'traffic-rto-challan';
+        const isChallanUnpaid = isChallan && !o.paid;
+        const amtText = isChallan && o.challan_stage === 'AWAITING_QUOTE'
+          ? 'Pending Quote'
+          : formatInr(o.total_amount_inr ?? o.price_charged_inr ?? 0);
+        const svcActions = el('div', { class: 'cell-actions' });
+        if (o.has_file && !isChallanUnpaid && (!isChallan || o.file_mime === 'application/pdf')) {
+          svcActions.appendChild(
+            el('a', {
+              class: 'btn btn-download-success btn-sm',
+              href: `/api/services/orders/${o.id}/file?download=1`,
+              download: `${o.order_code}${o.file_mime === 'application/pdf' ? '.pdf' : ''}`,
+              text: o.file_mime === 'application/pdf' ? 'Download PDF' : 'Download',
+            })
+          );
+        }
+        svcActions.appendChild(
+          el('a', {
+            class: 'btn btn-secondary btn-sm',
+            href: `/services/${encodeURIComponent(o.service_slug)}`,
+            text: 'Open',
+          })
+        );
+        tbody.appendChild(
+          el(
+            'tr',
+            {},
+            el('td', {}, el('span', { class: 'mono', style: 'font-weight:600;', text: o.order_code })),
+            el(
+              'td',
+              {},
+              el(
+                'div',
+                { class: 'cell-stack' },
+                el('span', { style: 'font-weight:600;', text: o.service_name || 'Service Order' }),
+                o.request_summary
+                  ? el('span', { class: 'cell-sub', text: String(o.request_summary).slice(0, 120) })
+                  : null
+              )
+            ),
+            el('td', {}, el('span', { class: 'mono', style: 'font-weight:600;', text: amtText })),
+            el('td', {}, statusBadge(o.status)),
+            el('td', { class: 'mono cell-sub ts-cell', text: formatIst(o.updated_at || o.created_at) }),
+            el('td', {}, svcActions)
+          )
+        );
+        continue;
+      }
       const actions = el('div', { class: 'cell-actions' });
 
       if (o.order_status === 'AWAITING_PAYMENT' || o.order_status === 'PAYMENT_REJECTED') {

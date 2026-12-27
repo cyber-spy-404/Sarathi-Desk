@@ -325,7 +325,7 @@
         <div class="card-header" style="justify-content:flex-end;">
           <button id="reloadOrdersBtn" type="button" class="btn btn-secondary btn-sm">Reload List</button>
         </div>
-        <div id="ordersFilterBar" class="status-filter-bar" role="group" aria-label="Filter LL Exam orders by status">
+        <div id="ordersFilterBar" class="status-filter-bar" role="group" aria-label="Filter orders by status">
           <button type="button" class="status-filter-pill is-active" data-order-filter-pill="" aria-pressed="true">All <span class="status-pill-count" id="orderPillAll">0</span></button>
           <button type="button" class="status-filter-pill" data-order-filter-pill="GROUP_PENDING" data-tone="pending" aria-pressed="false">Pending <span class="status-pill-count" id="orderPillPending">0</span></button>
           <button type="button" class="status-filter-pill" data-order-filter-pill="GROUP_PROCESSING" data-tone="processing" aria-pressed="false">Processing <span class="status-pill-count" id="orderPillProcessing">0</span></button>
@@ -333,7 +333,7 @@
           <button type="button" class="status-filter-pill" data-order-filter-pill="GROUP_REJECTED" data-tone="rejected" aria-pressed="false">Rejected <span class="status-pill-count" id="orderPillRejected">0</span></button>
         </div>
         <div class="table-toolbar">
-          <input id="orderSearchInput" class="input table-search" type="search" placeholder="Search order code, application no., UTR, or PrimeAPI ID…" aria-label="Search orders" />
+          <input id="orderSearchInput" class="input table-search" type="search" placeholder="Search order code, service, application no., or UTR…" aria-label="Search orders" />
           <select id="orderStatusFilter" class="select" style="max-width:220px;" aria-label="Filter by status">
             <option value="">All statuses</option>
             <option value="GROUP_PENDING">All Pending (Queue / Review)</option>
@@ -611,7 +611,7 @@
   <script src="/js/ui.js?v=20261227b"></script>
   <script src="/js/services-nav.js?v=20261227e"></script>
   <script src="/js/catalog.js?v=20261227h"></script>
-  <script src="/js/app.js?v=20261227o"></script>
+  <script src="/js/app.js?v=20261227p"></script>
   <script src="/js/pwa.js?v=20261227e"></script>
 </body>
 </html>
