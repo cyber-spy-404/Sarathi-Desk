@@ -11,8 +11,8 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash TEXT NOT NULL,
   state TEXT,
   city TEXT,
-  role TEXT NOT NULL DEFAULT 'user',
-  wallet_balance_inr DOUBLE PRECISION NOT NULL DEFAULT 0,
+  role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
+  wallet_balance_inr NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (wallet_balance_inr >= 0),
   is_active INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -21,9 +21,9 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS wallet_topups (
   id BIGINT PRIMARY KEY,
   topup_code TEXT NOT NULL UNIQUE,
-  user_id BIGINT NOT NULL,
-  amount_inr DOUBLE PRECISION NOT NULL,
-  payment_status TEXT NOT NULL,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  amount_inr NUMERIC(12,2) NOT NULL CHECK (amount_inr > 0),
+  payment_status TEXT NOT NULL CHECK (payment_status IN ('UNPAID', 'SUBMITTED', 'VERIFIED', 'REJECTED')),
   utr TEXT UNIQUE,
   payment_submitted_at TEXT,
   payment_verified_at TEXT,
@@ -37,18 +37,23 @@ CREATE TABLE IF NOT EXISTS wallet_topups (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_topups_user_created ON wallet_topups(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_topups_status ON wallet_topups(payment_status);
 
 CREATE TABLE IF NOT EXISTS wallet_transactions (
   id BIGINT PRIMARY KEY,
-  user_id BIGINT NOT NULL,
-  type TEXT NOT NULL,
-  amount_inr DOUBLE PRECISION NOT NULL,
-  balance_after_inr DOUBLE PRECISION NOT NULL,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  type TEXT NOT NULL CHECK (type IN ('CREDIT_TOPUP', 'DEBIT_ORDER', 'CREDIT_REFUND', 'DEBIT_RESET', 'ADMIN_ADJUST')),
+  amount_inr NUMERIC(12,2) NOT NULL,
+  balance_after_inr NUMERIC(12,2) NOT NULL CHECK (balance_after_inr >= 0),
   ref_type TEXT,
   ref_code TEXT,
   note TEXT,
   created_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_wallet_tx_user_created ON wallet_transactions(user_id, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_wtx_unique_topup_credit ON wallet_transactions(ref_type, ref_code, type) WHERE type = 'CREDIT_TOPUP' AND ref_code IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_wtx_unique_refund_credit ON wallet_transactions(ref_type, ref_code, type) WHERE type = 'CREDIT_REFUND' AND ref_code IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
@@ -58,25 +63,162 @@ CREATE TABLE IF NOT EXISTS settings (
 
 CREATE TABLE IF NOT EXISTS service_settings (
   slug TEXT PRIMARY KEY,
-  retail_price_inr DOUBLE PRECISION NOT NULL,
+  retail_price_inr NUMERIC(12,2) NOT NULL CHECK (retail_price_inr >= 0),
   is_enabled INTEGER NOT NULL DEFAULT 1,
   upstream_available INTEGER NOT NULL DEFAULT 1,
-  upstream_price_inr DOUBLE PRECISION,
+  upstream_price_inr NUMERIC(12,2),
   admin_disabled INTEGER NOT NULL DEFAULT 0,
-  fulfillment_mode TEXT NOT NULL DEFAULT 'api',
+  fulfillment_mode TEXT NOT NULL DEFAULT 'api' CHECK (fulfillment_mode IN ('api', 'manual')),
   last_synced_at TEXT,
   updated_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS user_service_prices (
-  user_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   service_slug TEXT NOT NULL,
-  retail_price_inr DOUBLE PRECISION NOT NULL,
+  retail_price_inr NUMERIC(12,2) NOT NULL CHECK (retail_price_inr >= 0),
   updated_by BIGINT,
   updated_at TEXT NOT NULL,
   PRIMARY KEY (user_id, service_slug)
 );
+
+CREATE TABLE IF NOT EXISTS orders (
+  id BIGINT PRIMARY KEY,
+  order_code TEXT NOT NULL UNIQUE,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  application_id TEXT NOT NULL,
+  dob TEXT NOT NULL,
+  ll_password_enc TEXT NOT NULL,
+  state TEXT NOT NULL,
+  photo_path TEXT,
+  photo_mime TEXT,
+  price_charged_inr NUMERIC(12,2) NOT NULL,
+  wholesale_cost_inr NUMERIC(12,2),
+  payment_status TEXT NOT NULL,
+  payment_method TEXT NOT NULL DEFAULT 'upi_qr',
+  utr TEXT UNIQUE,
+  payment_submitted_at TEXT,
+  payment_verified_at TEXT,
+  payment_verified_by BIGINT,
+  payment_reject_reason TEXT,
+  receipt_token TEXT,
+  gateway_provider TEXT NOT NULL DEFAULT 'builtin',
+  gateway_order_no TEXT,
+  gateway_pay_url TEXT,
+  gateway_expires_at TEXT,
+  order_status TEXT NOT NULL,
+  primeapi_order_id TEXT UNIQUE,
+  primeapi_ref_id TEXT,
+  primeapi_served_by TEXT,
+  primeapi_remark TEXT,
+  primeapi_message TEXT,
+  primeapi_last_error TEXT,
+  screenshot_available INTEGER NOT NULL DEFAULT 0,
+  screenshot_path TEXT,
+  screenshot_mime TEXT,
+  primeapi_refunded INTEGER NOT NULL DEFAULT 0,
+  user_refunded INTEGER NOT NULL DEFAULT 0,
+  last_status_check_at TEXT,
+  processed_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS password_reset_orders (
+  id BIGINT PRIMARY KEY,
+  reset_code TEXT NOT NULL UNIQUE,
+  order_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  application_id TEXT NOT NULL,
+  ist_day TEXT NOT NULL,
+  price_charged_inr NUMERIC(12,2) NOT NULL,
+  wholesale_cost_inr NUMERIC(12,2),
+  payment_status TEXT NOT NULL,
+  utr TEXT UNIQUE,
+  payment_submitted_at TEXT,
+  payment_verified_at TEXT,
+  payment_verified_by BIGINT,
+  payment_reject_reason TEXT,
+  status TEXT NOT NULL,
+  primeapi_ref_id TEXT,
+  primeapi_message TEXT,
+  last_error TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS service_orders (
+  id BIGINT PRIMARY KEY,
+  order_code TEXT NOT NULL UNIQUE,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  service_slug TEXT NOT NULL,
+  category_id TEXT NOT NULL,
+  request_enc TEXT NOT NULL,
+  request_summary TEXT,
+  response_json TEXT,
+  file_path TEXT,
+  file_mime TEXT,
+  file_ext TEXT,
+  price_charged_inr NUMERIC(12,2) NOT NULL DEFAULT 0,
+  wholesale_cost_inr NUMERIC(12,2),
+  refunded INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL,
+  primeapi_ref_id TEXT,
+  primeapi_message TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_svc_orders_user_created ON service_orders(user_id, created_at DESC);
 `;
+
+const ORDER_COLS = [
+  'id', 'order_code', 'user_id', 'application_id', 'dob', 'll_password_enc', 'state',
+  'photo_path', 'photo_mime', 'price_charged_inr', 'wholesale_cost_inr',
+  'payment_status', 'payment_method', 'utr', 'payment_submitted_at', 'payment_verified_at',
+  'payment_verified_by', 'payment_reject_reason', 'receipt_token', 'gateway_provider',
+  'gateway_order_no', 'gateway_pay_url', 'gateway_expires_at', 'order_status',
+  'primeapi_order_id', 'primeapi_ref_id', 'primeapi_served_by', 'primeapi_remark',
+  'primeapi_message', 'primeapi_last_error', 'screenshot_available', 'screenshot_path',
+  'screenshot_mime', 'primeapi_refunded', 'user_refunded', 'last_status_check_at',
+  'processed_at', 'created_at', 'updated_at',
+];
+
+const RESET_COLS = [
+  'id', 'reset_code', 'order_id', 'user_id', 'application_id', 'ist_day',
+  'price_charged_inr', 'wholesale_cost_inr', 'payment_status', 'utr',
+  'payment_submitted_at', 'payment_verified_at', 'payment_verified_by',
+  'payment_reject_reason', 'status', 'primeapi_ref_id', 'primeapi_message',
+  'last_error', 'created_at', 'updated_at',
+];
+
+const SVC_ORDER_COLS = [
+  'id', 'order_code', 'user_id', 'service_slug', 'category_id', 'request_enc',
+  'request_summary', 'response_json', 'file_path', 'file_mime', 'file_ext',
+  'price_charged_inr', 'wholesale_cost_inr', 'refunded', 'status',
+  'primeapi_ref_id', 'primeapi_message', 'created_at', 'updated_at',
+];
+
+const MONEY_COLS = new Set([
+  'wallet_balance_inr', 'amount_inr', 'balance_after_inr', 'retail_price_inr',
+  'upstream_price_inr', 'price_charged_inr', 'wholesale_cost_inr',
+]);
+const INT_COLS = new Set([
+  'id', 'user_id', 'order_id', 'payment_verified_by', 'updated_by',
+  'is_active', 'is_enabled', 'upstream_available', 'admin_disabled',
+  'screenshot_available', 'primeapi_refunded', 'user_refunded', 'refunded',
+]);
+
+function normalizeVal(col, val) {
+  if (val === undefined || val === null) return null;
+  if (INT_COLS.has(col)) return typeof val === 'boolean' ? (val ? 1 : 0) : Number(val);
+  if (MONEY_COLS.has(col)) return Math.round(Number(val) * 100) / 100;
+  return val;
+}
+
+function buildInsertSql(table, cols, placeholderFn) {
+  return `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map((_, i) => placeholderFn(i)).join(', ')})`;
+}
 
 function parsePgConnectionConfig(rawUrl) {
   const cleaned = String(rawUrl || '').trim();
@@ -86,7 +228,6 @@ function parsePgConnectionConfig(rawUrl) {
     throw new Error('DATABASE_URL must use postgres:// or postgresql://');
   }
   const isLoopback = ['127.0.0.1', 'localhost', '::1'].includes(parsed.hostname);
-  // Strip sslmode query parameter so our explicit strict TLS option always wins cleanly without warnings.
   parsed.searchParams.delete('sslmode');
   return {
     host: parsed.hostname,
@@ -106,7 +247,6 @@ function getLocalRev(db) {
 }
 
 function resetSqliteSequence(db, tableName) {
-  // tableName is strictly hardcoded by callers (never user input).
   const maxRow = db.prepare(`SELECT COALESCE(MAX(id), 0) AS max_id FROM ${tableName}`).get();
   const maxId = Number(maxRow?.max_id || 0);
   const exists = db.prepare('SELECT 1 FROM sqlite_sequence WHERE name = ? LIMIT 1').get(tableName);
@@ -119,11 +259,10 @@ function resetSqliteSequence(db, tableName) {
 
 /**
  * Durable Neon Postgres sync store for user accounts, scrypt password hashes,
- * wallet ledger, business settings, service settings, and per-user pricing.
+ * immutable wallet ledger, business/service settings, per-user pricing, and
+ * active/settled encrypted orders (matching wallet debits 1:1 across restarts).
  *
- * Keeps fast synchronous node:sqlite at runtime while guaranteeing zero data loss
- * across ephemeral restarts (e.g. Render Free). Zero egress when idle: skips
- * Postgres completely until local SQLite triggers bump sync_meta.rev.
+ * Keeps fast synchronous node:sqlite at runtime with zero idle egress.
  */
 function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2000 } = {}) {
   const rawUrl = String(config.databaseUrl || '').trim();
@@ -164,11 +303,16 @@ function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2
       const settings = (await client.query('SELECT * FROM settings')).rows;
       const svcSettings = (await client.query('SELECT * FROM service_settings')).rows;
       const userPrices = (await client.query('SELECT * FROM user_service_prices')).rows;
+      const orders = (await client.query('SELECT * FROM orders ORDER BY id ASC')).rows;
+      const resets = (await client.query('SELECT * FROM password_reset_orders ORDER BY id ASC')).rows;
+      const svcOrders = (await client.query('SELECT * FROM service_orders ORDER BY id ASC')).rows;
 
-      // Replace ephemeral local seed rows with durable Postgres state inside one SQLite transaction.
       db.exec('PRAGMA foreign_keys = OFF');
       try {
         runInTransaction(db, () => {
+          db.exec('DELETE FROM password_reset_orders');
+          db.exec('DELETE FROM service_orders');
+          db.exec('DELETE FROM orders');
           db.exec('DELETE FROM user_service_prices');
           db.exec('DELETE FROM wallet_transactions');
           db.exec('DELETE FROM wallet_topups');
@@ -182,18 +326,11 @@ function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2
           );
           for (const u of users) {
             insUser.run(
-              Number(u.id),
-              u.name,
-              u.email,
-              u.phone,
-              u.password_hash,
-              u.state ?? null,
-              u.city ?? null,
-              u.role || 'user',
-              Number(u.wallet_balance_inr || 0),
+              Number(u.id), u.name, u.email, u.phone, u.password_hash,
+              u.state ?? null, u.city ?? null, u.role || 'user',
+              Math.round(Number(u.wallet_balance_inr || 0) * 100) / 100,
               u.is_active === 0 || u.is_active === false ? 0 : 1,
-              u.created_at,
-              u.updated_at
+              u.created_at, u.updated_at
             );
           }
 
@@ -203,23 +340,15 @@ function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2
           );
           for (const t of topups) {
             insTopup.run(
-              Number(t.id),
-              t.topup_code,
-              Number(t.user_id),
-              Number(t.amount_inr || 0),
-              t.payment_status,
-              t.utr ?? null,
-              t.payment_submitted_at ?? null,
+              Number(t.id), t.topup_code, Number(t.user_id),
+              Math.round(Number(t.amount_inr || 0) * 100) / 100,
+              t.payment_status, t.utr ?? null, t.payment_submitted_at ?? null,
               t.payment_verified_at ?? null,
-              t.payment_verified_by === null || t.payment_verified_by === undefined ? null : Number(t.payment_verified_by),
-              t.payment_reject_reason ?? null,
-              t.receipt_token ?? null,
-              t.gateway_provider || 'builtin',
-              t.gateway_order_no ?? null,
-              t.gateway_pay_url ?? null,
-              t.gateway_expires_at ?? null,
-              t.created_at,
-              t.updated_at
+              t.payment_verified_by == null ? null : Number(t.payment_verified_by),
+              t.payment_reject_reason ?? null, t.receipt_token ?? null,
+              t.gateway_provider || 'builtin', t.gateway_order_no ?? null,
+              t.gateway_pay_url ?? null, t.gateway_expires_at ?? null,
+              t.created_at, t.updated_at
             );
           }
 
@@ -229,22 +358,15 @@ function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2
           );
           for (const w of wtx) {
             insWtx.run(
-              Number(w.id),
-              Number(w.user_id),
-              w.type,
-              Number(w.amount_inr || 0),
-              Number(w.balance_after_inr || 0),
-              w.ref_type ?? null,
-              w.ref_code ?? null,
-              w.note ?? null,
-              w.created_at
+              Number(w.id), Number(w.user_id), w.type,
+              Math.round(Number(w.amount_inr || 0) * 100) / 100,
+              Math.round(Number(w.balance_after_inr || 0) * 100) / 100,
+              w.ref_type ?? null, w.ref_code ?? null, w.note ?? null, w.created_at
             );
           }
 
           const insSetting = db.prepare('INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)');
-          for (const s of settings) {
-            insSetting.run(s.key, s.value, s.updated_at);
-          }
+          for (const s of settings) insSetting.run(s.key, s.value, s.updated_at);
 
           const insSvc = db.prepare(
             `INSERT INTO service_settings (slug, retail_price_inr, is_enabled, upstream_available, upstream_price_inr, admin_disabled, fulfillment_mode, last_synced_at, updated_at)
@@ -252,15 +374,13 @@ function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2
           );
           for (const sv of svcSettings) {
             insSvc.run(
-              sv.slug,
-              Number(sv.retail_price_inr || 0),
+              sv.slug, Math.round(Number(sv.retail_price_inr || 0) * 100) / 100,
               sv.is_enabled === 0 || sv.is_enabled === false ? 0 : 1,
               sv.upstream_available === 0 || sv.upstream_available === false ? 0 : 1,
-              sv.upstream_price_inr === null || sv.upstream_price_inr === undefined ? null : Number(sv.upstream_price_inr),
+              sv.upstream_price_inr == null ? null : Math.round(Number(sv.upstream_price_inr) * 100) / 100,
               sv.admin_disabled === 1 || sv.admin_disabled === true ? 1 : 0,
               sv.fulfillment_mode === 'manual' ? 'manual' : 'api',
-              sv.last_synced_at ?? null,
-              sv.updated_at
+              sv.last_synced_at ?? null, sv.updated_at
             );
           }
 
@@ -270,17 +390,28 @@ function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2
           );
           for (const p of userPrices) {
             insUsp.run(
-              Number(p.user_id),
-              p.service_slug,
-              Number(p.retail_price_inr || 0),
-              p.updated_by === null || p.updated_by === undefined ? null : Number(p.updated_by),
+              Number(p.user_id), p.service_slug,
+              Math.round(Number(p.retail_price_inr || 0) * 100) / 100,
+              p.updated_by == null ? null : Number(p.updated_by),
               p.updated_at
             );
           }
 
+          const insOrder = db.prepare(buildInsertSql('orders', ORDER_COLS, () => '?'));
+          for (const o of orders) insOrder.run(...ORDER_COLS.map((c) => normalizeVal(c, o[c])));
+
+          const insReset = db.prepare(buildInsertSql('password_reset_orders', RESET_COLS, () => '?'));
+          for (const r of resets) insReset.run(...RESET_COLS.map((c) => normalizeVal(c, r[c])));
+
+          const insSvcOrder = db.prepare(buildInsertSql('service_orders', SVC_ORDER_COLS, () => '?'));
+          for (const so of svcOrders) insSvcOrder.run(...SVC_ORDER_COLS.map((c) => normalizeVal(c, so[c])));
+
           resetSqliteSequence(db, 'users');
           resetSqliteSequence(db, 'wallet_topups');
           resetSqliteSequence(db, 'wallet_transactions');
+          resetSqliteSequence(db, 'orders');
+          resetSqliteSequence(db, 'password_reset_orders');
+          resetSqliteSequence(db, 'service_orders');
         });
       } finally {
         db.exec('PRAGMA foreign_keys = ON');
@@ -302,7 +433,11 @@ function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2
     const settings = db.prepare('SELECT * FROM settings').all();
     const svcSettings = db.prepare('SELECT * FROM service_settings').all();
     const userPrices = db.prepare('SELECT * FROM user_service_prices').all();
+    const orders = db.prepare('SELECT * FROM orders ORDER BY id ASC').all();
+    const resets = db.prepare('SELECT * FROM password_reset_orders ORDER BY id ASC').all();
+    const svcOrders = db.prepare('SELECT * FROM service_orders ORDER BY id ASC').all();
 
+    const pgNum = (i) => `$${i + 1}`;
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -322,18 +457,10 @@ function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2
              is_active = EXCLUDED.is_active,
              updated_at = EXCLUDED.updated_at`,
           [
-            u.id,
-            u.name,
-            u.email,
-            u.phone,
-            u.password_hash,
-            u.state ?? null,
-            u.city ?? null,
-            u.role,
-            Number(u.wallet_balance_inr || 0),
-            u.is_active ? 1 : 0,
-            u.created_at,
-            u.updated_at,
+            u.id, u.name, u.email, u.phone, u.password_hash,
+            u.state ?? null, u.city ?? null, u.role,
+            Math.round(Number(u.wallet_balance_inr || 0) * 100) / 100,
+            u.is_active ? 1 : 0, u.created_at, u.updated_at,
           ]
         );
       }
@@ -355,23 +482,14 @@ function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2
              gateway_expires_at = EXCLUDED.gateway_expires_at,
              updated_at = EXCLUDED.updated_at`,
           [
-            t.id,
-            t.topup_code,
-            t.user_id,
-            Number(t.amount_inr || 0),
-            t.payment_status,
-            t.utr ?? null,
-            t.payment_submitted_at ?? null,
-            t.payment_verified_at ?? null,
-            t.payment_verified_by ?? null,
-            t.payment_reject_reason ?? null,
-            t.receipt_token ?? null,
-            t.gateway_provider || 'builtin',
-            t.gateway_order_no ?? null,
-            t.gateway_pay_url ?? null,
-            t.gateway_expires_at ?? null,
-            t.created_at,
-            t.updated_at,
+            t.id, t.topup_code, t.user_id,
+            Math.round(Number(t.amount_inr || 0) * 100) / 100,
+            t.payment_status, t.utr ?? null, t.payment_submitted_at ?? null,
+            t.payment_verified_at ?? null, t.payment_verified_by ?? null,
+            t.payment_reject_reason ?? null, t.receipt_token ?? null,
+            t.gateway_provider || 'builtin', t.gateway_order_no ?? null,
+            t.gateway_pay_url ?? null, t.gateway_expires_at ?? null,
+            t.created_at, t.updated_at,
           ]
         );
       }
@@ -381,15 +499,10 @@ function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
            ON CONFLICT (id) DO NOTHING`,
           [
-            w.id,
-            w.user_id,
-            w.type,
-            Number(w.amount_inr || 0),
-            Number(w.balance_after_inr || 0),
-            w.ref_type ?? null,
-            w.ref_code ?? null,
-            w.note ?? null,
-            w.created_at,
+            w.id, w.user_id, w.type,
+            Math.round(Number(w.amount_inr || 0) * 100) / 100,
+            Math.round(Number(w.balance_after_inr || 0) * 100) / 100,
+            w.ref_type ?? null, w.ref_code ?? null, w.note ?? null, w.created_at,
           ]
         );
       }
@@ -415,29 +528,46 @@ function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2
              last_synced_at = EXCLUDED.last_synced_at,
              updated_at = EXCLUDED.updated_at`,
           [
-            sv.slug,
-            Number(sv.retail_price_inr || 0),
-            sv.is_enabled ? 1 : 0,
-            sv.upstream_available ? 1 : 0,
-            sv.upstream_price_inr === null || sv.upstream_price_inr === undefined ? null : Number(sv.upstream_price_inr),
-            sv.admin_disabled ? 1 : 0,
-            sv.fulfillment_mode === 'manual' ? 'manual' : 'api',
-            sv.last_synced_at ?? null,
-            sv.updated_at,
+            sv.slug, Math.round(Number(sv.retail_price_inr || 0) * 100) / 100,
+            sv.is_enabled ? 1 : 0, sv.upstream_available ? 1 : 0,
+            sv.upstream_price_inr == null ? null : Math.round(Number(sv.upstream_price_inr) * 100) / 100,
+            sv.admin_disabled ? 1 : 0, sv.fulfillment_mode === 'manual' ? 'manual' : 'api',
+            sv.last_synced_at ?? null, sv.updated_at,
           ]
         );
       }
+
+      // Mutable/retention-pruned tables replace atomically inside the transaction
+      // (users, wallet_topups, and wallet_transactions are NEVER deleted).
       await client.query('DELETE FROM user_service_prices');
       for (const p of userPrices) {
         await client.query(
           `INSERT INTO user_service_prices (user_id, service_slug, retail_price_inr, updated_by, updated_at)
            VALUES ($1,$2,$3,$4,$5)`,
-          [p.user_id, p.service_slug, Number(p.retail_price_inr || 0), p.updated_by ?? null, p.updated_at]
+          [p.user_id, p.service_slug, Math.round(Number(p.retail_price_inr || 0) * 100) / 100, p.updated_by ?? null, p.updated_at]
         );
       }
+
+      await client.query('DELETE FROM password_reset_orders');
+      await client.query('DELETE FROM service_orders');
+      await client.query('DELETE FROM orders');
+
+      const pgInsOrder = buildInsertSql('orders', ORDER_COLS, pgNum);
+      for (const o of orders) {
+        await client.query(pgInsOrder, ORDER_COLS.map((c) => normalizeVal(c, o[c])));
+      }
+      const pgInsReset = buildInsertSql('password_reset_orders', RESET_COLS, pgNum);
+      for (const r of resets) {
+        await client.query(pgInsReset, RESET_COLS.map((c) => normalizeVal(c, r[c])));
+      }
+      const pgInsSvcOrder = buildInsertSql('service_orders', SVC_ORDER_COLS, pgNum);
+      for (const so of svcOrders) {
+        await client.query(pgInsSvcOrder, SVC_ORDER_COLS.map((c) => normalizeVal(c, so[c])));
+      }
+
       await client.query('COMMIT');
       lastSyncedRev = targetRev;
-      return { synced: true, users: users.length };
+      return { synced: true, users: users.length, orders: orders.length, serviceOrders: svcOrders.length };
     } catch (err) {
       try {
         await client.query('ROLLBACK');

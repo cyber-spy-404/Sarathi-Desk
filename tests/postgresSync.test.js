@@ -18,6 +18,9 @@ function createFakePgPool() {
     settings: new Map(),
     service_settings: new Map(),
     user_service_prices: new Map(),
+    orders: new Map(),
+    service_orders: new Map(),
+    password_reset_orders: new Map(),
   };
   let queryCount = 0;
   let failNextCommit = false;
@@ -36,6 +39,9 @@ function createFakePgPool() {
             settings: new Map(store.settings),
             service_settings: new Map(store.service_settings),
             user_service_prices: new Map(store.user_service_prices),
+            orders: new Map(store.orders),
+            service_orders: new Map(store.service_orders),
+            password_reset_orders: new Map(store.password_reset_orders),
           };
           return { rows: [] };
         }
@@ -52,7 +58,7 @@ function createFakePgPool() {
           txSnapshot = null;
           return { rows: [] };
         }
-        if (q.startsWith('CREATE TABLE IF NOT EXISTS')) return { rows: [] };
+        if (q.startsWith('CREATE TABLE IF NOT EXISTS') || q.startsWith('CREATE INDEX') || q.startsWith('CREATE UNIQUE INDEX')) return { rows: [] };
         if (q === 'SELECT * FROM users ORDER BY id ASC') {
           return { rows: [...store.users.values()].sort((a, b) => a.id - b.id) };
         }
@@ -62,9 +68,15 @@ function createFakePgPool() {
         if (q === 'SELECT * FROM wallet_transactions ORDER BY id ASC') {
           return { rows: [...store.wallet_transactions.values()].sort((a, b) => a.id - b.id) };
         }
+        if (q === 'SELECT * FROM orders ORDER BY id ASC') return { rows: [...store.orders.values()] };
+        if (q === 'SELECT * FROM service_orders ORDER BY id ASC') return { rows: [...store.service_orders.values()] };
+        if (q === 'SELECT * FROM password_reset_orders ORDER BY id ASC') return { rows: [...store.password_reset_orders.values()] };
         if (q === 'SELECT * FROM settings') return { rows: [...store.settings.values()] };
         if (q === 'SELECT * FROM service_settings') return { rows: [...store.service_settings.values()] };
         if (q === 'SELECT * FROM user_service_prices') return { rows: [...store.user_service_prices.values()] };
+        if (q === 'DELETE FROM orders') { store.orders.clear(); return { rows: [] }; }
+        if (q === 'DELETE FROM service_orders') { store.service_orders.clear(); return { rows: [] }; }
+        if (q === 'DELETE FROM password_reset_orders') { store.password_reset_orders.clear(); return { rows: [] }; }
         if (q.startsWith('INSERT INTO users')) {
           const [id, name, email, phone, password_hash, state, city, role, wallet_balance_inr, is_active, created_at, updated_at] = params;
           store.users.set(Number(id), { id: Number(id), name, email, phone, password_hash, state, city, role, wallet_balance_inr, is_active, created_at, updated_at });

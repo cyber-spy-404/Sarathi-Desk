@@ -202,6 +202,8 @@ function createWalletService(db, config, payflow = null, mailer = null) {
     try {
       payment = await buildTopupQr(row, { customerName });
     } catch (err) {
+      // Remove orphaned UNPAID row so failed gateway creation never pollutes wallet_topups.
+      db.prepare("DELETE FROM wallet_topups WHERE id = ? AND payment_status = 'UNPAID'").run(row.id);
       return { ok: false, code: err?.statusCode || 502, error: err?.message || 'Payment gateway unavailable.' };
     }
     const latest = db.prepare('SELECT * FROM wallet_topups WHERE id = ?').get(row.id);
@@ -277,6 +279,9 @@ function createWalletService(db, config, payflow = null, mailer = null) {
 
       const now = new Date().toISOString();
       const amount = Math.round(Number(row.amount_inr) * 100) / 100;
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return { ok: false, code: 422, error: 'Invalid top-up amount.' };
+      }
       const receiptToken = signPaymentReceiptToken(
         {
           orderCode: row.topup_code,
@@ -304,10 +309,15 @@ function createWalletService(db, config, payflow = null, mailer = null) {
       ).run(amount, now, row.user_id);
 
       const newBalance = getBalance(row.user_id);
-      db.prepare(
-        `INSERT INTO wallet_transactions (user_id, type, amount_inr, balance_after_inr, ref_type, ref_code, note, created_at)
-         VALUES (?, 'CREDIT_TOPUP', ?, ?, 'wallet_topup', ?, ?, ?)`
-      ).run(row.user_id, amount, newBalance, row.topup_code, `UPI Top-up verified (UTR ${row.utr})`, now);
+      const ledgerInfo = db
+        .prepare(
+          `INSERT OR IGNORE INTO wallet_transactions (user_id, type, amount_inr, balance_after_inr, ref_type, ref_code, note, created_at)
+           VALUES (?, 'CREDIT_TOPUP', ?, ?, 'wallet_topup', ?, ?, ?)`
+        )
+        .run(row.user_id, amount, newBalance, row.topup_code, `UPI Top-up verified (UTR ${row.utr})`, now);
+      if (ledgerInfo.changes !== 1) {
+        throw new Error('Duplicate wallet top-up credit blocked.');
+      }
 
       logAudit(db, {
         actorUserId,
@@ -499,7 +509,25 @@ function createWalletService(db, config, payflow = null, mailer = null) {
   }
 
   function creditRefund({ userId, amountInr, refType, refCode, note }) {
-    const amount = Math.round(Number(amountInr) * 100) / 100;
+    const amountPaise = Math.round(Number(amountInr) * 100);
+    if (!Number.isFinite(amountPaise) || amountPaise <= 0) {
+      throw new Error('Refund amount must be a positive number.');
+    }
+    const userExists = db.prepare('SELECT id FROM users WHERE id = ? LIMIT 1').get(userId);
+    if (!userExists) {
+      throw new Error('Cannot refund wallet: user not found.');
+    }
+    if (refType && refCode) {
+      const existing = db
+        .prepare(
+          "SELECT 1 FROM wallet_transactions WHERE ref_type = ? AND ref_code = ? AND type = 'CREDIT_REFUND' LIMIT 1"
+        )
+        .get(refType, refCode);
+      if (existing) {
+        return getBalance(userId);
+      }
+    }
+    const amount = amountPaise / 100;
     const now = new Date().toISOString();
     db.prepare(
       'UPDATE users SET wallet_balance_inr = ROUND(wallet_balance_inr + ?, 2), updated_at = ? WHERE id = ?'
@@ -508,21 +536,42 @@ function createWalletService(db, config, payflow = null, mailer = null) {
     db.prepare(
       `INSERT INTO wallet_transactions (user_id, type, amount_inr, balance_after_inr, ref_type, ref_code, note, created_at)
        VALUES (?, 'CREDIT_REFUND', ?, ?, ?, ?, ?, ?)`
-    ).run(userId, amount, newBalance, refType, refCode, note || 'Order refund credited', now);
+    ).run(userId, amount, newBalance, refType || null, refCode || null, note || 'Order refund credited', now);
     return newBalance;
   }
 
   function getUserWalletSummary(userId) {
     const settings = getSettings(db);
     const balance = getBalance(userId);
+    const balancePaise = Math.round(balance * 100);
     const topups = db
       .prepare('SELECT * FROM wallet_topups WHERE user_id = ? ORDER BY created_at DESC LIMIT 100')
       .all(userId);
     const transactions = db
       .prepare('SELECT * FROM wallet_transactions WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 100')
       .all(userId);
+    // Reconcile across the ENTIRE immutable ledger using integer paise (never truncated to LIMIT 100).
+    const allLedger = db
+      .prepare('SELECT type, amount_inr FROM wallet_transactions WHERE user_id = ?')
+      .all(userId);
+    let ledgerPaise = 0;
+    let creditedPaise = 0;
+    let debitedPaise = 0;
+    let refundedPaise = 0;
+    for (const row of allLedger) {
+      const paise = Math.round(Number(row.amount_inr || 0) * 100);
+      ledgerPaise += paise;
+      if (row.type === 'CREDIT_REFUND') refundedPaise += Math.max(0, paise);
+      else if (paise > 0) creditedPaise += paise;
+      else if (paise < 0) debitedPaise += Math.abs(paise);
+    }
     return {
       balance_inr: balance,
+      ledger_balance_inr: ledgerPaise / 100,
+      total_credited_inr: creditedPaise / 100,
+      total_debited_inr: debitedPaise / 100,
+      total_refunded_inr: refundedPaise / 100,
+      reconciled: balancePaise === ledgerPaise,
       min_topup_inr: Number(settings.min_wallet_topup_inr ?? 500),
       upi_id: settings.upi_id,
       upi_payee_name: settings.upi_payee_name,

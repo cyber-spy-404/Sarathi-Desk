@@ -126,6 +126,20 @@ function createApp(config, db) {
     });
   });
 
+  // Flush durable state (users, wallet ledger, orders) to Neon Postgres immediately after
+  // successful mutations so zero paid debits or orders are lost on Render Free restarts.
+  app.use(['/api/wallet', '/api/orders', '/api/services', '/api/admin', '/api/webhooks'], (req, res, next) => {
+    const m = req.method;
+    if (m === 'POST' || m === 'PUT' || m === 'PATCH' || m === 'DELETE') {
+      res.on('finish', () => {
+        if (res.statusCode < 400 && typeof app.locals.flushDurableState === 'function') {
+          app.locals.flushDurableState();
+        }
+      });
+    }
+    return next();
+  });
+
   app.use('/api/mail-relay', createMailRelayRouter({ config, mailQueue }));
   app.use('/api', createAuthRouter({ db, config, primeApi, payflow, auth, qrLogin, mailer }));
   app.use('/api/orders', createOrdersRouter({ db, config, auth, orderService }));
