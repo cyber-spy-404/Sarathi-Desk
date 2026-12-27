@@ -83,6 +83,9 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
     const totalRefunded = Number(
       db.prepare("SELECT COALESCE(SUM(amount_inr), 0) AS total FROM wallet_transactions WHERE type = 'CREDIT_REFUND'").get().total || 0
     );
+    const totalDebited = Number(
+      db.prepare("SELECT COALESCE(SUM(ABS(amount_inr)), 0) AS total FROM wallet_transactions WHERE amount_inr < 0 AND type IN ('DEBIT_ORDER', 'DEBIT_RESET')").get().total || 0
+    );
     const balanceRes = await primeApi.getBalance();
     const balanceInr = balanceRes.ok ? Number(balanceRes.balance) : null;
     const settings = getSettings(db);
@@ -104,6 +107,7 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
           total_users: Number(totalUsers || 0),
           total_portal_wallet_inr: Math.round(totalPortalWallet * 100) / 100,
           total_topups_verified_inr: Math.round(totalTopupsVerified * 100) / 100,
+          total_debited_inr: Math.round(totalDebited * 100) / 100,
           total_refunded_inr: Math.round(totalRefunded * 100) / 100,
           gross_revenue_inr: Math.round(gross * 100) / 100,
           wholesale_cost_inr: Math.round(wholesale * 100) / 100,

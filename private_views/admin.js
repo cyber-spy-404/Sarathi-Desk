@@ -877,8 +877,9 @@
     setMoney($('admPortalWalletBal'), d.kpis.total_portal_wallet_inr || 0);
     if ($('admPortalWalletSub')) {
       const topupsStr = formatInr(d.kpis.total_topups_verified_inr || 0);
+      const spentStr = formatInr(d.kpis.total_debited_inr || 0);
       const refundStr = formatInr(d.kpis.total_refunded_inr || 0);
-      $('admPortalWalletSub').textContent = `Top-ups: ${topupsStr} · Refunded: ${refundStr}`;
+      $('admPortalWalletSub').textContent = `+${topupsStr} top-ups · −${spentStr} spent · +${refundStr} refunded`;
     }
     setInt(
       $('admPendingPay'),
