@@ -63,6 +63,9 @@ services:
         sync: false
       - key: BREVO_API_KEY
         sync: false
+      # Persistent Neon PostgreSQL store for user IDs, hashed passwords, wallets & settings.
+      - key: DATABASE_URL
+        sync: false
       # Own-Gmail Relay via GitHub Actions (RGU Notices pattern — no Brevo/Resend needed).
       # Put SMTP_USER/SMTP_PASS (Gmail App Password) in GitHub Actions Secrets only.
       - key: MAIL_RELAY_MODE

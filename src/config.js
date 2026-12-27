@@ -206,6 +206,7 @@ function createConfig(overrides = {}) {
     brevoApiKey: String(env.BREVO_API_KEY || '').trim(),
     isRender: String(env.RENDER || '').trim().toLowerCase() === 'true',
     mailRelayToken: String(env.MAIL_RELAY_TOKEN || '').trim(),
+    databaseUrl: String(env.DATABASE_URL || '').trim(),
     mailRelayMode: (() => {
       const m = String(env.MAIL_RELAY_MODE || 'auto').trim().toLowerCase();
       return m === 'queue' || m === 'direct' ? m : 'auto';

@@ -76,6 +76,7 @@ function createApp(config, db) {
   const qrLogin = createQrLoginService(db, config);
   const mailQueue = createMailQueueService(db, config);
   const mailer = createMailer(config, { mailQueue });
+  app.locals.flushDurableState = () => {};
   const walletService = createWalletService(db, config, payflow, mailer);
   const orderService = createOrderService(db, config, primeApi, walletService, payflow, mailer);
   const catalogService = createCatalogService(db, config, primeApi, mailer);

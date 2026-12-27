@@ -354,6 +354,30 @@ CREATE TABLE IF NOT EXISTS mail_queue (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_mail_queue_status_next ON mail_queue(status, next_attempt_at, id);
+CREATE TABLE IF NOT EXISTS sync_meta (
+  key TEXT PRIMARY KEY,
+  value INTEGER NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO sync_meta (key, value) VALUES ('rev', 0);
+
+CREATE TRIGGER IF NOT EXISTS trg_sync_users_ins AFTER INSERT ON users BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
+CREATE TRIGGER IF NOT EXISTS trg_sync_users_upd AFTER UPDATE ON users BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
+CREATE TRIGGER IF NOT EXISTS trg_sync_users_del AFTER DELETE ON users BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
+CREATE TRIGGER IF NOT EXISTS trg_sync_topups_ins AFTER INSERT ON wallet_topups BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
+CREATE TRIGGER IF NOT EXISTS trg_sync_topups_upd AFTER UPDATE ON wallet_topups BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
+CREATE TRIGGER IF NOT EXISTS trg_sync_topups_del AFTER DELETE ON wallet_topups BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
+CREATE TRIGGER IF NOT EXISTS trg_sync_wtx_ins AFTER INSERT ON wallet_transactions BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
+CREATE TRIGGER IF NOT EXISTS trg_sync_wtx_upd AFTER UPDATE ON wallet_transactions BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
+CREATE TRIGGER IF NOT EXISTS trg_sync_wtx_del AFTER DELETE ON wallet_transactions BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
+CREATE TRIGGER IF NOT EXISTS trg_sync_settings_ins AFTER INSERT ON settings BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
+CREATE TRIGGER IF NOT EXISTS trg_sync_settings_upd AFTER UPDATE ON settings BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
+CREATE TRIGGER IF NOT EXISTS trg_sync_settings_del AFTER DELETE ON settings BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
+CREATE TRIGGER IF NOT EXISTS trg_sync_svcset_ins AFTER INSERT ON service_settings BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
+CREATE TRIGGER IF NOT EXISTS trg_sync_svcset_upd AFTER UPDATE ON service_settings BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
+CREATE TRIGGER IF NOT EXISTS trg_sync_svcset_del AFTER DELETE ON service_settings BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
+CREATE TRIGGER IF NOT EXISTS trg_sync_usp_ins AFTER INSERT ON user_service_prices BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
+CREATE TRIGGER IF NOT EXISTS trg_sync_usp_upd AFTER UPDATE ON user_service_prices BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
+CREATE TRIGGER IF NOT EXISTS trg_sync_usp_del AFTER DELETE ON user_service_prices BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
 CREATE INDEX IF NOT EXISTS idx_svc_audit_user_created ON service_audit_logs(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_svc_audit_created ON service_audit_logs(created_at DESC);
 `;

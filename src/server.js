@@ -3,18 +3,46 @@
 const { createConfig } = require('./config');
 const { openDatabase } = require('./db');
 const { createApp } = require('./app');
+const { createPostgresSync } = require('./services/postgresSync');
 const { cleanupExpiredResetTokens } = require('./services/passwordReset');
 
-function main() {
+async function main() {
   const config = createConfig();
   const { db, bootstrapAdminInfo } = openDatabase(config);
+  const postgresSync = createPostgresSync(db, config);
+  let activeBootstrapAdminInfo = bootstrapAdminInfo;
+  let pgStatus = 'DISABLED (local SQLite only; set DATABASE_URL for Neon Postgres persistence)';
+  if (postgresSync.enabled) {
+    try {
+      const syncRes = await postgresSync.bootstrap();
+      if (syncRes.hydratedUsers > 0) {
+        activeBootstrapAdminInfo = null;
+        pgStatus = `NEON POSTGRES (${postgresSync.host} — hydrated ${syncRes.hydratedUsers} user(s))`;
+      } else {
+        pgStatus = `NEON POSTGRES (${postgresSync.host} — initialized with ${syncRes.seededUsers} user(s))`;
+      }
+      postgresSync.start();
+    } catch (err) {
+      console.error('[postgres-sync] Startup bootstrap failed (continuing with local SQLite):', String(err?.message || err).slice(0, 160));
+      pgStatus = `ERROR (${postgresSync.host} — fell back to local SQLite)`;
+    }
+  }
+
   const { app, primeApi, auth, qrLogin, orderService, catalogSync, mailer, mailQueue } = createApp(config, db);
+  if (postgresSync.enabled) {
+    app.locals.flushDurableState = () => {
+      postgresSync.flushNow().catch((err) => {
+        console.error('[postgres-sync] Immediate flush failed (will retry):', String(err?.message || err).slice(0, 140));
+      });
+    };
+  }
 
   const server = app.listen(config.port, () => {
     console.log(`\nSarathiDesk LL Exam Portal running at ${config.baseUrl}`);
     console.log(`Admin Console: ${config.baseUrl}/admin`);
     console.log(`PrimeAPI Mode: ${primeApi.mode.toUpperCase()}${config.primeapiLiveMisconfigured ? ' (WARNING: PRIMEAPI_MODE=live but PRIMEAPI_API_KEY is empty; fell back to mock!)' : ''}`);
     console.log(`Payment Gateway: ${config.paymentGateway.toUpperCase()}${config.payflowMisconfigured ? ' (WARNING: PAYMENT_GATEWAY=payflow incomplete; fell back to builtin in dev!)' : ''}`);
+    console.log(`Persistent DB: ${pgStatus}`);
     const mailInfo = mailer.provider === 'resend'
       ? 'RESEND (HTTPS API)'
       : mailer.provider === 'brevo'
@@ -32,11 +60,11 @@ function main() {
       const hh = String(config.catalogSyncHourIst).padStart(2, '0');
       console.log(`Daily Service Sync: ENABLED (every day at ${hh}:00 IST)`);
     }
-    if (bootstrapAdminInfo) {
+    if (activeBootstrapAdminInfo) {
       console.log('\n[Bootstrap Admin Account Created]');
-      console.log(`  Email:    ${bootstrapAdminInfo.email}`);
-      console.log(`  Phone:    ${bootstrapAdminInfo.phone}`);
-      console.log(`  Password: ${bootstrapAdminInfo.password}`);
+      console.log(`  Email:    ${activeBootstrapAdminInfo.email}`);
+      console.log(`  Phone:    ${activeBootstrapAdminInfo.phone}`);
+      console.log(`  Password: ${activeBootstrapAdminInfo.password}`);
       console.log('  (Save this password safely — it is only printed once on initial setup.)\n');
     }
   });
@@ -105,11 +133,12 @@ function main() {
     }
   }
 
-  function shutdown() {
+  async function shutdown() {
     if (startupPollTimer) clearTimeout(startupPollTimer);
     if (pollTimer) clearInterval(pollTimer);
     if (cleanupTimer) clearInterval(cleanupTimer);
     if (stopCatalogSync) stopCatalogSync();
+    await postgresSync.stop();
     server.close(() => {
       try {
         db.close();
@@ -124,4 +153,7 @@ function main() {
   process.on('SIGTERM', shutdown);
 }
 
-main();
+main().catch((err) => {
+  console.error('[server fatal]', err?.message || err);
+  process.exit(1);
+});

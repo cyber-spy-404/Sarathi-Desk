@@ -193,6 +193,9 @@ function createAuthRouter({ db, config, primeApi, payflow = null, auth, qrLogin,
     const user = db
       .prepare('SELECT id, name, email, phone, state, city, role, wallet_balance_inr, created_at FROM users WHERE id = ?')
       .get(userId);
+    if (typeof req.app?.locals?.flushDurableState === 'function') {
+      req.app.locals.flushDurableState();
+    }
     return res.status(201).json({
       status: true,
       code: 201,
@@ -406,6 +409,9 @@ function createAuthRouter({ db, config, primeApi, payflow = null, auth, qrLogin,
       ip: auth.getClientIp(req),
     });
 
+    if (typeof req.app?.locals?.flushDurableState === 'function') {
+      req.app.locals.flushDurableState();
+    }
     return res.json({
       status: true,
       data: { reset: true, message: 'Password updated! Please sign in with your new password.' },
