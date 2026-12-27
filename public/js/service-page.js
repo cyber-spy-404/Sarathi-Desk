@@ -758,7 +758,7 @@
           { class: 'row-between' },
           el('span', { class: 'field-hint mono', text: `Wallet: ${formatInr(state.walletBalance)}` }),
           needsTopup
-            ? el('a', { class: 'btn btn-secondary btn-lg', href: '/?tab=wallet', text: 'Add Money (Min ₹500)' })
+            ? el('a', { class: 'btn btn-secondary btn-lg', href: '/?tab=wallet', text: 'Add Money' })
             : submitBtn
         )
       );
@@ -1320,7 +1320,7 @@
     });
 
     const footerRight = needsTopup
-      ? el('a', { class: 'btn btn-secondary btn-lg', href: '/?tab=wallet', text: 'Add Money (Min ₹500)' })
+      ? el('a', { class: 'btn btn-secondary btn-lg', href: '/?tab=wallet', text: 'Add Money' })
       : isPuc
         ? el(
             'div',

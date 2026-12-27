@@ -925,7 +925,7 @@
           el('button', {
             type: 'button',
             class: 'btn btn-primary btn-sm',
-            text: 'Add Money (Min ₹500)',
+            text: 'Add Money',
             onClick: () => {
               closeModal();
               catalogState.hooks.onOpenWallet();
