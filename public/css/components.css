@@ -4093,7 +4093,7 @@ a.feat-card {
 }
 
 /* ============================================================================
-   HOT SERVICES 5-CARD ROW (LL Exam, Voter Mobile Link, RC PDF, DL PDF, PUC)
+   HOT SERVICES 6-CARD GRID (LL Exam, Voter Mobile Link, RC PDF, DL PDF, PUC, Challan)
    ============================================================================ */
 .hot-services-grid {
   display: grid;
@@ -4116,7 +4116,7 @@ a.feat-card {
 
 @media (min-width: 1080px) {
   .hot-services-grid {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 14px;
   }
 }
