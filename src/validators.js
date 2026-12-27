@@ -215,7 +215,7 @@ function validatePhotoDataUri(rawDataUri) {
 function validateLlOrderInput(body) {
   const applicationId = String(body?.application_id || '').replace(/\s+/g, '');
   const llPassword = String(body?.password || '').replace(/\s+/g, '').toUpperCase();
-  const stateInput = String(body?.state || '').trim() || 'Uttar Pradesh';
+  const stateInput = String(body?.state || '').trim();
 
   if (!APP_ID_RE.test(applicationId)) {
     return {

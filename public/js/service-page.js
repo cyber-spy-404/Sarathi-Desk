@@ -78,6 +78,7 @@
   const state = {
     user: null,
     walletBalance: 0,
+    states: [],
     service: null,
     category: null,
     statusFilter: 'ALL',
@@ -472,14 +473,25 @@
     if (s.customFlow === 'll_exam') {
       const isManualExam = s.slug === 'll-exam-pass-manual';
       const targetMode = isManualExam ? 'manual' : 'api';
-      notice.className = !s.isEnabled ? 'banner banner-danger' : isManualExam ? 'banner banner-warn' : 'banner banner-info';
+      const price = Number(s.retailPriceInr || 0);
+      const needsTopup = price > 0 && state.walletBalance < price;
+
+      notice.className = !s.isEnabled
+        ? 'banner banner-danger'
+        : needsTopup
+          ? 'banner banner-warn'
+          : isManualExam
+            ? 'banner banner-warn'
+            : 'banner banner-info';
       notice.textContent = !s.isEnabled
         ? s.upstreamAvailable === false
           ? 'Automatic (API Exam) is temporarily unavailable right now. You can switch to Manual Exam below.'
           : 'This LL Exam option is temporarily paused by the administrator.'
-        : isManualExam
-          ? 'Manual Exam: completed by our team, stored securely in our spreadsheet, emailed to admin, and proof screenshot uploaded upon completion.'
-          : 'Automatic (API Exam): submitted instantly via automated API with live status tracking and auto-refund if rejected.';
+        : needsTopup
+          ? `Wallet balance ${formatInr(state.walletBalance)} is below ${formatInr(price)}. Add money (min ₹500) to submit this order.`
+          : isManualExam
+            ? 'Manual Exam: completed by our team, stored securely in our spreadsheet, emailed to admin, and proof screenshot uploaded upon completion.'
+            : 'Automatic (API Exam): submitted instantly via automated API with live status tracking and auto-refund if rejected.';
       notice.hidden = false;
 
       const switcher = el(
@@ -517,29 +529,301 @@
         )
       );
 
-      mount.appendChild(
-        el(
-          'div',
-          { class: 'stack' },
-          switcher,
+      if (!s.isEnabled) {
+        mount.appendChild(
           el(
             'div',
-            { class: 'row-between' },
-            el('span', { class: 'field-hint', text: `Flat fee ${formatInr(s.retailPriceInr)} • auto-refunded if rejected.` }),
-            s.isEnabled
-              ? el('a', {
-                  class: 'btn btn-primary btn-lg',
-                  href: `/?tab=new&mode=${targetMode}`,
-                  text: isManualExam ? 'Open Manual Exam Form' : 'Open Automatic (API Exam) Form',
-                })
-              : el('a', {
-                  class: 'btn btn-secondary btn-lg',
-                  href: isManualExam ? '/services/ll-exam-pass' : '/services/ll-exam-pass-manual',
-                  text: isManualExam ? 'Switch to Automatic (API Exam)' : 'Switch to Manual Exam',
-                })
+            { class: 'stack' },
+            switcher,
+            el(
+              'div',
+              { class: 'row-between' },
+              el('span', { class: 'field-hint', text: `Flat fee ${formatInr(price)} • auto-refunded if rejected.` }),
+              el('a', {
+                class: 'btn btn-secondary btn-lg',
+                href: isManualExam ? '/services/ll-exam-pass' : '/services/ll-exam-pass-manual',
+                text: isManualExam ? 'Switch to Automatic (API Exam)' : 'Switch to Manual Exam',
+              })
+            )
           )
+        );
+        return;
+      }
+
+      const appIdInput = el('input', {
+        id: 'svcLlAppId',
+        class: 'input mono',
+        type: 'text',
+        inputmode: 'numeric',
+        maxlength: '18',
+        autocomplete: 'off',
+        placeholder: 'e.g. 5368219526',
+        required: true,
+        onInput: () => {
+          appIdInput.value = appIdInput.value.replace(/\s+/g, '');
+          appIdErr.hidden = true;
+        },
+      });
+      const dobInput = el('input', {
+        id: 'svcLlDob',
+        class: 'input mono',
+        type: 'text',
+        inputmode: 'numeric',
+        maxlength: '10',
+        autocomplete: 'off',
+        placeholder: 'DD/MM/YYYY',
+        required: true,
+        onInput: () => {
+          const d = dobInput.value.replace(/\D/g, '').slice(0, 8);
+          if (d.length > 4) dobInput.value = `${d.slice(0, 2)}/${d.slice(2, 4)}/${d.slice(4)}`;
+          else if (d.length > 2) dobInput.value = `${d.slice(0, 2)}/${d.slice(2)}`;
+          else dobInput.value = d;
+          dobErr.hidden = true;
+        },
+      });
+      const passInput = el('input', {
+        id: 'svcLlPassword',
+        class: 'input mono',
+        type: 'text',
+        maxlength: '12',
+        autocomplete: 'off',
+        placeholder: 'e.g. AB12CD',
+        required: true,
+        onInput: () => {
+          passInput.value = passInput.value.replace(/\s+/g, '').toUpperCase();
+          passErr.hidden = true;
+        },
+      });
+      const stateSelect = el(
+        'select',
+        { id: 'svcLlState', class: 'select', required: true, onChange: () => { stateErr.hidden = true; } },
+        el('option', { value: '', text: 'Select state', selected: true }),
+        ...(state.states || []).map((st) => el('option', { value: st, text: st }))
+      );
+
+      let photoDataUri = null;
+      const previewImg = el('img', { class: 'photo-preview', alt: 'Selected applicant photo preview', hidden: true });
+      const photoMeta = el('span', { class: 'field-hint', text: 'Helps the face check pass. Max 15 MB selected (compressed automatically to ≤1.5 MB JPEG).' });
+      const clearPhotoBtn = el('button', {
+        type: 'button',
+        class: 'btn btn-ghost btn-sm',
+        text: 'Remove',
+        hidden: true,
+        onClick: () => {
+          photoDataUri = null;
+          photoInput.value = '';
+          previewImg.hidden = true;
+          clearPhotoBtn.hidden = true;
+          photoMeta.textContent = 'Helps the face check pass. Max 15 MB selected (compressed automatically to ≤1.5 MB JPEG).';
+        },
+      });
+      const photoInput = el('input', { id: 'svcLlPhoto', type: 'file', accept: 'image/jpeg,image/png' });
+      photoInput.addEventListener('change', async (ev) => {
+        photoErr.hidden = true;
+        const f = ev.target.files?.[0];
+        if (!f) {
+          photoDataUri = null;
+          previewImg.hidden = true;
+          clearPhotoBtn.hidden = true;
+          return;
+        }
+        try {
+          const compressed = await compressImageForService(f);
+          photoDataUri = compressed;
+          previewImg.src = compressed;
+          previewImg.hidden = false;
+          clearPhotoBtn.hidden = false;
+          photoMeta.textContent = `Ready: ${f.name} (~${Math.round((compressed.length * 0.75) / 1024)} KB JPEG)`;
+        } catch (err) {
+          photoDataUri = null;
+          ev.target.value = '';
+          previewImg.hidden = true;
+          clearPhotoBtn.hidden = true;
+          photoErr.textContent = err.message;
+          photoErr.hidden = false;
+        }
+      });
+
+      const appIdErr = el('span', { class: 'field-error', hidden: true });
+      const dobErr = el('span', { class: 'field-error', hidden: true });
+      const passErr = el('span', { class: 'field-error', hidden: true });
+      const stateErr = el('span', { class: 'field-error', hidden: true });
+      const photoErr = el('span', { class: 'field-error', hidden: true });
+
+      const submitBtn = el('button', {
+        type: 'submit',
+        class: 'btn btn-primary btn-lg',
+        disabled: needsTopup,
+        text: needsTopup ? `Insufficient Balance (Need ${formatInr(price)})` : `Pay ${formatInr(price)} & Submit`,
+      });
+
+      const llForm = el(
+        'form',
+        {
+          class: 'stack',
+          novalidate: true,
+          onSubmit: async (ev) => {
+            ev.preventDefault();
+            errBanner.hidden = true;
+            [appIdErr, dobErr, passErr, stateErr, photoErr].forEach((n) => { n.hidden = true; });
+            if (!stateSelect.value) {
+              stateErr.textContent = 'Select a valid State or Union Territory from the list.';
+              stateErr.hidden = false;
+              stateSelect.focus();
+              return;
+            }
+            submitBtn.disabled = true;
+            try {
+              const res = await request('/api/orders', {
+                method: 'POST',
+                body: {
+                  application_id: appIdInput.value.trim(),
+                  dob: dobInput.value.trim(),
+                  password: passInput.value.trim(),
+                  state: stateSelect.value,
+                  photo: photoDataUri || null,
+                  mode: targetMode,
+                },
+              });
+              llForm.reset();
+              stateSelect.value = '';
+              photoDataUri = null;
+              previewImg.hidden = true;
+              clearPhotoBtn.hidden = true;
+              if (typeof res.data.wallet_balance_inr === 'number') {
+                state.walletBalance = res.data.wallet_balance_inr;
+                $('svcHeaderWalletBalance').textContent = formatInr(state.walletBalance);
+              }
+              const ord = res.data.order;
+              if (res.data.dispatch_error) {
+                toast(`Order ${ord.order_code} paid, pending retry: ${res.data.dispatch_error}`, 'warn', 6500);
+              } else {
+                toast(`Order ${ord.order_code} submitted! ${formatInr(ord.price_charged_inr)} deducted from wallet.`, 'success', 5500);
+              }
+              const card = $('svcResultCard');
+              const body = $('svcResultBody');
+              clear(body);
+              card.hidden = false;
+              $('svcResultSub').textContent = `Order ${ord.order_code} • ${formatIst(ord.created_at)}`;
+              clear($('svcResultBadge'));
+              $('svcResultBadge').appendChild(statusBadge(ord.order_status));
+              body.appendChild(
+                el(
+                  'div',
+                  { class: 'svc-result-kv' },
+                  el('span', { class: 'kv-key', text: 'Order Code' }),
+                  el('span', { class: 'kv-val mono', text: ord.order_code }),
+                  el('span', { class: 'kv-key', text: 'Application Number' }),
+                  el('span', { class: 'kv-val mono', text: ord.application_id }),
+                  el('span', { class: 'kv-key', text: 'State' }),
+                  el('span', { class: 'kv-val', text: ord.state }),
+                  el('span', { class: 'kv-key', text: 'Amount Paid' }),
+                  el('span', { class: 'kv-val mono', text: formatInr(ord.price_charged_inr) })
+                )
+              );
+              if (ord.primeapi_message) {
+                body.appendChild(renderRemarkBox(ord.primeapi_message, { label: 'Status Remark', status: ord.order_status }));
+              }
+              body.appendChild(
+                el('div', { class: 'row' }, el('a', { class: 'btn btn-primary', href: '/?tab=orders', text: 'Track in My Orders →' }))
+              );
+              await Promise.all([loadServiceStatus(), loadServiceHistory(), loadServiceAudit()]);
+            } catch (err) {
+              if (err.data && typeof err.data.wallet_balance_inr === 'number') {
+                state.walletBalance = err.data.wallet_balance_inr;
+                $('svcHeaderWalletBalance').textContent = formatInr(state.walletBalance);
+              }
+              const errMap = { application_id: appIdErr, dob: dobErr, password: passErr, state: stateErr, photo: photoErr };
+              if (err.field && errMap[err.field]) {
+                errMap[err.field].textContent = err.message;
+                errMap[err.field].hidden = false;
+              } else {
+                errBanner.textContent = err.message || 'Submission failed.';
+                errBanner.hidden = false;
+              }
+            } finally {
+              submitBtn.disabled = false;
+            }
+          },
+        },
+        switcher,
+        el(
+          'div',
+          { class: 'form-grid form-grid-2' },
+          el(
+            'div',
+            { class: 'field' },
+            el('label', { class: 'field-label', for: 'svcLlAppId', text: 'Application Number *' }),
+            appIdInput,
+            el('span', { class: 'field-hint', text: '8 to 16 digits from the Sarathi SMS.' }),
+            appIdErr
+          ),
+          el(
+            'div',
+            { class: 'field' },
+            el('label', { class: 'field-label', for: 'svcLlDob', text: 'Date of Birth *' }),
+            dobInput,
+            el('span', { class: 'field-hint', text: 'Applicant must be at least 16 years old.' }),
+            dobErr
+          )
+        ),
+        el(
+          'div',
+          { class: 'form-grid form-grid-2' },
+          el(
+            'div',
+            { class: 'field' },
+            el('label', { class: 'field-label', for: 'svcLlPassword', text: 'LL Test Password (from SMS) *' }),
+            passInput,
+            el('span', { class: 'field-hint', text: 'Exactly 6 letters/digits (stored encrypted at rest).' }),
+            passErr
+          ),
+          el(
+            'div',
+            { class: 'field' },
+            el('label', { class: 'field-label', for: 'svcLlState', text: 'State / Union Territory *' }),
+            stateSelect,
+            el('span', { class: 'field-hint', text: "Must match the application's registered state." }),
+            stateErr
+          )
+        ),
+        el(
+          'div',
+          { class: 'field' },
+          el('label', { class: 'field-label', for: 'svcLlPhoto', text: 'Live Photo (optional — JPG or PNG)' }),
+          el(
+            'div',
+            { class: 'file-drop' },
+            previewImg,
+            el(
+              'div',
+              { class: 'stack', style: 'gap:6px;flex:1;min-width:200px;' },
+              photoInput,
+              photoMeta,
+              el(
+                'div',
+                { class: 'checklist-pills', 'aria-label': 'Photo guidelines' },
+                ...['Taken now', 'Face centered', 'Plain background', 'Light smile', 'No filters', 'Not photo of a photo'].map((lbl) =>
+                  el('span', { class: 'check-pill', text: lbl })
+                )
+              )
+            ),
+            clearPhotoBtn
+          ),
+          photoErr
+        ),
+        el('div', { class: 'banner banner-warn' }, el('div', { text: 'Details cannot be edited after submission.' })),
+        el(
+          'div',
+          { class: 'row-between' },
+          el('span', { class: 'field-hint mono', text: `Wallet: ${formatInr(state.walletBalance)}` }),
+          needsTopup
+            ? el('a', { class: 'btn btn-secondary btn-lg', href: '/?tab=wallet', text: 'Add Money (Min ₹500)' })
+            : submitBtn
         )
       );
+
+      mount.appendChild(llForm);
       return;
     }
 
@@ -934,7 +1218,7 @@
         input = el(
           'select',
           { id, class: 'select', required: p.required },
-          el('option', { value: '', text: `Select ${p.label}` }),
+          el('option', { value: '', text: p.name === 'state' ? 'Select state' : `Select ${p.label}` }),
           ...p.options.map((opt) => el('option', { value: opt, text: (p.optionLabels && p.optionLabels[opt]) || opt }))
         );
       } else if (p.type === 'textarea') {
@@ -1609,12 +1893,14 @@
     }
 
     try {
-      const [meRes, catData] = await Promise.all([
+      const [meRes, catData, cfgRes] = await Promise.all([
         request('/api/auth/me'),
         window.SDServicesNav && typeof window.SDServicesNav.fetchCatalogOnce === 'function'
           ? window.SDServicesNav.fetchCatalogOnce()
           : request('/api/services/catalog').then((r) => r.data),
+        request('/api/config').catch(() => ({ data: { states: [] } })),
       ]);
+      state.states = Array.isArray(cfgRes?.data?.states) ? cfgRes.data.states : [];
 
       if (meRes.data?.authenticated) {
         setCsrfToken(meRes.data.csrf_token);

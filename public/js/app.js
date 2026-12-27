@@ -219,15 +219,16 @@
     const states = state.config?.states || ['Uttar Pradesh'];
     if (select) {
       clear(select);
+      const placeholder = el('option', { value: '', text: 'Select state' });
+      placeholder.selected = true;
+      select.appendChild(placeholder);
       for (const s of states) {
-        const opt = el('option', { value: s, text: s });
-        if (s === 'Uttar Pradesh') opt.selected = true;
-        select.appendChild(opt);
+        select.appendChild(el('option', { value: s, text: s }));
       }
     }
     if (regSelect) {
       clear(regSelect);
-      regSelect.appendChild(el('option', { value: '', text: 'Select state…' }));
+      regSelect.appendChild(el('option', { value: '', text: 'Select state' }));
       for (const s of states) {
         regSelect.appendChild(el('option', { value: s, text: s }));
       }
@@ -2581,6 +2582,11 @@
       setBanner('newOrderBanner', '');
       ['llAppId', 'llDob', 'llPassword', 'llState', 'llPhoto'].forEach((id) => setFieldError(id, ''));
       const btn = $('newOrderSubmitBtn');
+      if (!$('llState').value) {
+        setFieldError('llState', 'Select a valid State or Union Territory from the list.');
+        $('llState').focus();
+        return;
+      }
       btn.disabled = true;
       try {
         const res = await request('/api/orders', {

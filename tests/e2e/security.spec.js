@@ -315,6 +315,8 @@ test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
     await pageA.getByLabel('Application Number *').fill('9090808070');
     await pageA.getByLabel('Date of Birth *').fill('15081998');
     await pageA.getByLabel('LL Test Password (from SMS) *').fill('mn45pq');
+    await expect(pageA.getByLabel('State / Union Territory *')).toHaveValue('');
+    await pageA.getByLabel('State / Union Territory *').selectOption('Uttar Pradesh');
     await pageA.getByRole('button', { name: 'Pay ₹100.00 & Submit' }).click();
     await expect(pageA.locator('#headerWalletBalance')).toHaveText('₹400.00');
 
@@ -354,6 +356,12 @@ test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
     await expect(pageA.locator('#drawerCat-ll-exam')).toBeVisible();
     await expect(pageA.locator('#drawerCat-ll-exam')).toContainText('Manual Exam');
     await expect(pageA.locator('#drawerCat-ll-exam')).toContainText('Automatic (API Exam)');
+    await pageA.locator('#drawerCat-ll-exam').getByRole('link', { name: /Manual Exam/ }).click();
+    await expect(pageA).toHaveURL(/\/services\/ll-exam-pass-manual$/);
+    await expect(pageA.locator('#svcLlAppId')).toBeVisible();
+    await expect(pageA.locator('#svcLlState')).toHaveValue('');
+    await expect(pageA.locator('#svcLlState option').first()).toHaveText('Select state');
+    await pageA.locator('#navDrawerToggle').click();
     await pageA.locator('#sdNavDrawer').getByRole('button', { name: /^Vehicle\b/ }).click();
     await expect(pageA.locator('#drawerCat-vehicle')).toBeVisible();
     const expandedMobOverflow = await pageA.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);

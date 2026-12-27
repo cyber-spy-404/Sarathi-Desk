@@ -8,13 +8,24 @@ const { cleanupExpiredResetTokens } = require('./services/passwordReset');
 function main() {
   const config = createConfig();
   const { db, bootstrapAdminInfo } = openDatabase(config);
-  const { app, primeApi, auth, qrLogin, orderService, catalogSync } = createApp(config, db);
+  const { app, primeApi, auth, qrLogin, orderService, catalogSync, mailer } = createApp(config, db);
 
   const server = app.listen(config.port, () => {
     console.log(`\nSarathiDesk LL Exam Portal running at ${config.baseUrl}`);
     console.log(`Admin Console: ${config.baseUrl}/admin`);
     console.log(`PrimeAPI Mode: ${primeApi.mode.toUpperCase()}${config.primeapiLiveMisconfigured ? ' (WARNING: PRIMEAPI_MODE=live but PRIMEAPI_API_KEY is empty; fell back to mock!)' : ''}`);
     console.log(`Payment Gateway: ${config.paymentGateway.toUpperCase()}${config.payflowMisconfigured ? ' (WARNING: PAYMENT_GATEWAY=payflow incomplete; fell back to builtin in dev!)' : ''}`);
+    const mailInfo = mailer.provider === 'resend'
+      ? 'RESEND (HTTPS API)'
+      : mailer.provider === 'brevo'
+        ? 'BREVO (HTTPS API)'
+        : mailer.provider === 'smtp'
+          ? `SMTP (${config.smtp.host}:${config.smtp.port})`
+          : 'DISABLED (set RESEND_API_KEY, BREVO_API_KEY, or SMTP_* envs)';
+    console.log(`Mail Transport: ${mailInfo}`);
+    if (config.baseUrl.includes('localhost') && config.isProd) {
+      console.log('WARNING: APP_BASE_URL is not set to your public HTTPS domain (email links will point to localhost).');
+    }
     if (!config.disableBackgroundPoll && config.enableCatalogSync) {
       const hh = String(config.catalogSyncHourIst).padStart(2, '0');
       console.log(`Daily Service Sync: ENABLED (every day at ${hh}:00 IST)`);

@@ -21,7 +21,7 @@ services:
         value: /app/data
       - key: TRUST_PROXY
         value: "1"
-      - key: APP_BASE_URL
+      - key: APP_BASE_URL # Set to exact live HTTPS URL (e.g. https://sarathi-desk.onrender.com), no trailing slash
         sync: false
       - key: APP_SECRET
         sync: false
@@ -57,6 +57,16 @@ services:
         sync: false
       - key: PAYMENT_APPROVAL_EMAIL
         sync: false
+      # Optional HTTPS Email API (port 443 — works even on Render Free where SMTP 465/587 are blocked).
+      # Set either RESEND_API_KEY or BREVO_API_KEY along with SMTP_FROM to use HTTPS instead of SMTP.
+      - key: RESEND_API_KEY
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: SUPPORT_WHATSAPP_NUMBER
+        sync: false
+      - key: ORDER_RETENTION_DAYS
+        value: "7"
       - key: ADMIN_NAME
         sync: false
       - key: ADMIN_EMAIL

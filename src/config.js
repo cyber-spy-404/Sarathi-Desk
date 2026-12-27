@@ -190,7 +190,7 @@ function createConfig(overrides = {}) {
       const user = (env.SMTP_USER || '').trim();
       // Google displays 16-char App Passwords with spaces ("abcd efgh ijkl mnop"); strip spaces for Gmail SMTP.
       const pass = isGmail ? String(env.SMTP_PASS || '').replace(/\s+/g, '') : (env.SMTP_PASS || '');
-      const rawFrom = (env.SMTP_FROM || '').trim();
+      const rawFrom = (env.SMTP_FROM || env.MAIL_FROM || '').trim();
       const from = rawFrom || (isGmail && user ? `SarathiDesk <${user}>` : '');
       return Object.freeze({
         host,
@@ -202,6 +202,8 @@ function createConfig(overrides = {}) {
         from,
       });
     })(),
+    resendApiKey: String(env.RESEND_API_KEY || '').trim(),
+    brevoApiKey: String(env.BREVO_API_KEY || '').trim(),
     paymentApprovalEmails: (() => {
       const raw = String(env.PAYMENT_APPROVAL_EMAIL || 'mdaswifrezasarkar@gmail.com');
       const out = [];

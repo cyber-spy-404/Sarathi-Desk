@@ -252,7 +252,7 @@ function createApp(config, db) {
     return res.status(500).json({ status: false, code: 500, error: 'Internal server error.' });
   });
 
-  return { app, primeApi, auth, qrLogin, walletService, orderService, catalogService, catalogSync };
+  return { app, primeApi, auth, qrLogin, walletService, orderService, catalogService, catalogSync, mailer };
 }
 
 module.exports = { createApp };

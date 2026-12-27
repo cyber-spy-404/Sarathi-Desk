@@ -151,18 +151,112 @@ function sanitizeAttachment(att) {
   };
 }
 
+function parseSenderIdentity(rawFrom) {
+  const safe = sanitizeHeader(rawFrom, 200);
+  const email = extractAddr(safe);
+  if (!email) return null;
+  const m = /^([^<>]+)</.exec(safe);
+  const name = m ? m[1].trim().replace(/^"|"$/g, '') : '';
+  return { formatted: safe, email, name: name || 'SarathiDesk' };
+}
+
 function createMailer(config) {
   const cfg = config.smtp || {};
-  const enabled = Boolean(cfg.host && cfg.from && extractAddr(cfg.from));
+  const sender = parseSenderIdentity(cfg.from);
+  const resendApiKey = String(config.resendApiKey || '').trim();
+  const brevoApiKey = String(config.brevoApiKey || '').trim();
+  const provider =
+    resendApiKey && sender
+      ? 'resend'
+      : brevoApiKey && sender
+        ? 'brevo'
+        : cfg.host && sender
+          ? 'smtp'
+          : 'none';
+  const enabled = provider !== 'none';
+
+  async function sendViaResend({ toAddrs, safeSubject, text, html, safeAttachments }) {
+    const payload = {
+      from: sender.formatted,
+      to: toAddrs,
+      subject: safeSubject,
+      text: text || undefined,
+      html: html || undefined,
+    };
+    if (safeAttachments.length > 0) {
+      payload.attachments = safeAttachments.map((att) => ({
+        filename: att.filename,
+        content: att.content.toString('base64'),
+      }));
+    }
+    const resp = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(10000),
+      headers: {
+        Authorization: `Bearer ${resendApiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!resp.ok) {
+      return { ok: false, error: `Resend HTTP ${resp.status}` };
+    }
+    return { ok: true, provider: 'resend' };
+  }
+
+  async function sendViaBrevo({ toAddrs, safeSubject, text, html, safeAttachments }) {
+    const payload = {
+      sender: { name: sender.name, email: sender.email },
+      to: toAddrs.map((email) => ({ email })),
+      subject: safeSubject,
+      textContent: text || undefined,
+      htmlContent: html || undefined,
+    };
+    if (safeAttachments.length > 0) {
+      payload.attachment = safeAttachments.map((att) => ({
+        name: att.filename,
+        content: att.content.toString('base64'),
+      }));
+    }
+    const resp = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(10000),
+      headers: {
+        'api-key': brevoApiKey,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!resp.ok) {
+      return { ok: false, error: `Brevo HTTP ${resp.status}` };
+    }
+    return { ok: true, provider: 'brevo' };
+  }
 
   async function sendMail({ to, subject, text, html, attachments = [] }) {
-    if (!enabled) return { ok: false, skipped: true, error: 'SMTP is not configured.' };
+    if (!enabled) return { ok: false, skipped: true, error: 'Email transport is not configured.' };
     const toAddrs = extractAddrList(to);
-    const fromAddr = extractAddr(cfg.from);
+    const fromAddr = sender ? sender.email : null;
     if (!toAddrs.length || !fromAddr) return { ok: false, error: 'Invalid email address.' };
 
-    const safeFrom = sanitizeHeader(cfg.from, 160);
+    const safeFrom = sender.formatted;
     const safeSubject = sanitizeHeader(subject, 160);
+    const safeAttachments = Array.isArray(attachments)
+      ? attachments.map(sanitizeAttachment).filter(Boolean)
+      : [];
+
+    if (provider === 'resend' || provider === 'brevo') {
+      try {
+        return provider === 'resend'
+          ? await sendViaResend({ toAddrs, safeSubject, text, html, safeAttachments })
+          : await sendViaBrevo({ toAddrs, safeSubject, text, html, safeAttachments });
+      } catch (err) {
+        return { ok: false, error: `${provider} request failed: ${sanitizeHeader(err?.message || 'network error', 120)}` };
+      }
+    }
     const isLoopback = ['127.0.0.1', 'localhost', '::1'].includes(String(cfg.host).toLowerCase());
     const useImplicitTls = Boolean(cfg.secure) || Number(cfg.port) === 465;
     // Never allow plaintext SMTP auth to remote hosts in production even if SMTP_REQUIRE_TLS=0.
@@ -222,9 +316,6 @@ function createMailer(config) {
       await cmd('DATA', [354]);
 
       const altBoundary = `sd_${crypto.randomBytes(12).toString('hex')}`;
-      const safeAttachments = Array.isArray(attachments)
-        ? attachments.map(sanitizeAttachment).filter(Boolean)
-        : [];
       const altBody = [
         `--${altBoundary}`,
         'Content-Type: text/plain; charset=utf-8',
@@ -615,6 +706,7 @@ function createMailer(config) {
 
   return {
     enabled,
+    provider,
     sendMail,
     sendPasswordResetEmail,
     sendPaymentApprovalEmail,
