@@ -1570,9 +1570,11 @@
       const res = await request('/api/wallet');
       const d = res.data;
       updateWalletDisplays(Number(d.balance_inr || 0));
+      const refundedVal = Number(d.total_refunded_inr || 0);
       if ($('walletCardCredited')) $('walletCardCredited').textContent = formatInr(Number(d.total_credited_inr || 0));
       if ($('walletCardDebited')) $('walletCardDebited').textContent = formatInr(Number(d.total_debited_inr || 0));
-      if ($('walletCardRefunded')) $('walletCardRefunded').textContent = formatInr(Number(d.total_refunded_inr || 0));
+      if ($('walletCardRefunded')) $('walletCardRefunded').textContent = formatInr(refundedVal);
+      if ($('kpiWalletRefunded')) $('kpiWalletRefunded').textContent = formatInr(refundedVal);
       state.topups = d.topups || [];
       state.transactions = d.transactions || [];
       if (d.min_topup_inr) {
