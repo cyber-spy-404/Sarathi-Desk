@@ -1,0 +1,71 @@
+# Production VPS stack (Hostinger KVM VPS, Oracle Cloud Always Free, Hetzner, DigitalOcean).
+# Usage on the VPS:
+#   1. cp .env.example .env && nano .env   (set DOMAIN, APP_BASE_URL, secrets, Brevo/SMTP, PrimeAPI, Admin)
+#   2. docker compose up -d --build
+#
+# Caddy automatically provisions and renews free Let's Encrypt HTTPS certificates for DOMAIN.
+# The Node container is NOT exposed publicly on port 3000 — only reachable via Caddy on 80/443.
+
+services:
+  sarathidesk:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sarathidesk-app
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      DATA_DIR: /app/data
+      TRUST_PROXY: "1"
+    expose:
+      - "3000"
+    volumes:
+      - sarathidesk_data:/app/data
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - internal
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: sarathidesk-caddy
+    restart: unless-stopped
+    depends_on:
+      sarathidesk:
+        condition: service_healthy
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN=yourdomain.com in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - internal
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  sarathidesk_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  internal:
+    driver: bridge

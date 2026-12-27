@@ -1,0 +1,20 @@
+# Automatic HTTPS reverse proxy for SarathiDesk (Hostinger / Oracle / DigitalOcean / Hetzner VPS)
+# DOMAIN is read from .env via docker-compose.yml (e.g. DOMAIN=amarsarathi.in).
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	# Allow compressed photo / RC document uploads while bounding body size at the edge.
+	request_body {
+		max_size 15MB
+	}
+
+	# Strip proxy/server fingerprint header; app already emits Helmet CSP, HSTS, X-Frame-Options, etc.
+	header {
+		-Server
+	}
+
+	reverse_proxy sarathidesk:3000 {
+		header_up X-Real-IP {remote_host}
+	}
+}
