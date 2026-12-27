@@ -440,7 +440,9 @@
   .notif-item:not(:disabled):active,
   .desktop-nav-btn:not(:disabled):active,
   .status-filter-pill:not(:disabled):active,
-  .kpi-status-btn:not(:disabled):active {
+  .kpi-status-btn:not(:disabled):active,
+  .list-preview-chevron {
     transform: none !important;
+    transition: none !important;
   }
 }

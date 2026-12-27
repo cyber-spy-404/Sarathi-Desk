@@ -6,10 +6,14 @@ const { createTestServer } = require('./helpers');
 const { SERVICE_CATEGORIES, SERVICES, CATALOG_BY_SLUG } = require('../src/data/primeapiCatalog');
 const { validateServiceParams } = require('../src/services/catalog');
 
-test('Catalog integrity: 22 main categories, 85 unique allowlisted sub-services, zero duplicate slugs', () => {
-  assert.equal(SERVICE_CATEGORIES.length, 22);
-  assert.equal(SERVICES.length, 85);
-  assert.equal(CATALOG_BY_SLUG.size, 85);
+test('Catalog integrity: 23 main categories, 86 unique allowlisted sub-services, zero duplicate slugs', () => {
+  assert.equal(SERVICE_CATEGORIES.length, 23);
+  assert.equal(SERVICES.length, 86);
+  assert.equal(CATALOG_BY_SLUG.size, 86);
+  assert.equal(CATALOG_BY_SLUG.get('ll-exam-pass-manual').categoryId, 'll-exam');
+  assert.equal(CATALOG_BY_SLUG.get('ll-exam-pass-manual').customFlow, 'll_exam');
+  assert.equal(CATALOG_BY_SLUG.get('ll-exam-pass-manual').defaultRetailPriceInr, 100);
+  assert.equal(CATALOG_BY_SLUG.get('ll-exam-pass').categoryId, 'll-exam');
   assert.equal(CATALOG_BY_SLUG.get('traffic-rto-challan').customFlow, 'manual_callback');
   assert.equal(CATALOG_BY_SLUG.get('ll-exam-pass-status'), undefined);
   const llExam = CATALOG_BY_SLUG.get('ll-exam-pass');
@@ -52,11 +56,11 @@ test('Full Catalog API E2E: public catalog hides wholesale, wallet deduction, PD
     const userB = srv.client();
     const admin = srv.client();
 
-    // 1. Public catalog exposes 22 categories + 85 services, NEVER wholesale costs or API keys
+    // 1. Public catalog exposes 23 categories + 86 services, NEVER wholesale costs or API keys
     const catRes = await userA.req('/api/services/catalog');
     assert.equal(catRes.status, 200);
-    assert.equal(catRes.data.data.totalCategories, 22);
-    assert.equal(catRes.data.data.totalServices, 85);
+    assert.equal(catRes.data.data.totalCategories, 23);
+    assert.equal(catRes.data.data.totalServices, 86);
     assert.equal(JSON.stringify(catRes.data).includes('wholesalePriceInr'), false);
     assert.equal(JSON.stringify(catRes.data).includes('primeapiApiKey'), false);
 
@@ -190,30 +194,42 @@ test('Full Catalog API E2E: public catalog hides wholesale, wallet deduction, PD
 
     assert.equal((await userA.req('/api/services/vehicle-puc-request/execute', {
       method: 'POST',
-      body: { params: { vehicle_number: 'DL01AB1234', mobile_number: '9876543210', fuel_type: 'CNG' } },
+      body: { params: { vehicle_number: 'DL01AB1234', mobile_number: '9876543210', fuel_type: 'CNG', terms_accepted: true } },
     })).status, 422);
     assert.equal((await userA.req('/api/services/vehicle-puc-request/execute', {
       method: 'POST',
-      body: { params: { vehicle_number: 'DL01AB1234', mobile_number: '9876543210', fuel_type: 'LPG' } },
+      body: { params: { vehicle_number: 'DL01AB1234', mobile_number: '9876543210', fuel_type: 'LPG', terms_accepted: true } },
+    })).status, 422);
+    // Require Terms & Disclaimer acceptance (422 if missing/false)
+    assert.equal((await userA.req('/api/services/vehicle-puc-request/execute', {
+      method: 'POST',
+      body: { params: { vehicle_number: 'DL01AB1234', mobile_number: '9876543210', fuel_type: 'Diesel' } },
     })).status, 422);
 
     // Reject spoofed non-image bytes for PUC vehicle_photo (magic-byte check)
     const fakePhoto = `data:image/jpeg;base64,${Buffer.from('not-a-real-jpeg-at-all').toString('base64')}`;
     assert.equal((await userA.req('/api/services/vehicle-puc-request/execute', {
       method: 'POST',
-      body: { params: { vehicle_number: 'DL01AB1234', mobile_number: '9876543210', fuel_type: 'Diesel', vehicle_photo: fakePhoto } },
+      body: { params: { vehicle_number: 'DL01AB1234', mobile_number: '9876543210', fuel_type: 'Diesel', vehicle_photo: fakePhoto, terms_accepted: true } },
     })).status, 422);
+
+    // Fund User A wallet for ₹120 PUC request
+    await admin.req(`/api/admin/users/${srv.db.prepare("SELECT id FROM users WHERE email = 'cata@test.local'").get().id}/wallet-adjust`, {
+      method: 'POST',
+      body: { type: 'credit', amount: 120, note: 'Fund PUC test' },
+    });
 
     // Valid JPEG vehicle_photo saved securely outside public/ and retrievable by owner & admin (blocked for User B)
     const { makeFakeValidJpegBuffer } = require('./helpers');
     const validPhoto = `data:image/jpeg;base64,${makeFakeValidJpegBuffer(2500).toString('base64')}`;
     const pucReq = await userA.req('/api/services/vehicle-puc-request/execute', {
       method: 'POST',
-      body: { params: { vehicle_number: 'DL01AB1234', mobile_number: '9876543210', fuel_type: 'Diesel', vehicle_photo: validPhoto } },
+      body: { params: { vehicle_number: 'DL01AB1234', mobile_number: '9876543210', fuel_type: 'Diesel', vehicle_photo: validPhoto, terms_accepted: true } },
     });
     assert.equal(pucReq.status, 200);
     assert.equal(pucReq.data.data.order.status, 'PENDING');
-    assert.equal(pucReq.data.data.order.price_charged_inr, 0);
+    assert.equal(pucReq.data.data.order.price_charged_inr, 120);
+    assert.equal(pucReq.data.data.wallet_balance_inr, 0);
     assert.equal(pucReq.data.data.order.has_file, true);
     assert.equal(pucReq.data.data.order.file_mime, 'image/jpeg');
     assert.match(pucReq.data.data.order.primeapi_message, /within an hour.*OTP/i);
@@ -269,7 +285,7 @@ test('Full Catalog API E2E: public catalog hides wholesale, wallet deduction, PD
     assert.equal((await userA.req('/api/admin/services')).status, 403);
     const admList = await admin.req('/api/admin/services');
     assert.equal(admList.status, 200);
-    assert.equal(admList.data.data.services.length, 85);
+    assert.equal(admList.data.data.services.length, 86);
 
     await admin.req('/api/admin/services/rc-details-s7', {
       method: 'PATCH',
@@ -375,6 +391,80 @@ test('Wallet-only consistency: HTTP 202 on paid service marks REFUNDED (never un
     assert.equal(lowPay.status, 402);
     assert.equal(/UPI QR/i.test(lowPay.data.error), false);
     assert.match(lowPay.data.error, /Wallet/i);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('LL Exam Pass Password Reset accepts ONLY Application Number, blocks IDOR/invalid input (₹0 charged), and resolves upstream order_id', async () => {
+  const llReset = CATALOG_BY_SLUG.get('ll-exam-pass-password-reset');
+  assert.deepEqual(llReset.params.map((p) => p.name), ['application_id']);
+
+  const srv = await createTestServer();
+  try {
+    const userA = srv.client();
+    const userB = srv.client();
+    const admin = srv.client();
+    await userA.req('/api/auth/register', {
+      method: 'POST',
+      body: { name: 'Reset Owner', email: 'resetown@test.local', phone: '9876541010', password: 'Password123!' },
+    });
+    await userB.req('/api/auth/register', {
+      method: 'POST',
+      body: { name: 'Reset Other', email: 'resetoth@test.local', phone: '9876542020', password: 'Password123!' },
+    });
+    const uidA = (await userA.req('/api/auth/me')).data.data.user.id;
+    const uidB = (await userB.req('/api/auth/me')).data.data.user.id;
+    await admin.req('/api/admin-auth/login', {
+      method: 'POST',
+      body: { identifier: srv.config.adminEmail, password: srv.config.adminPassword },
+    });
+    await admin.req(`/api/admin/users/${uidA}/wallet-adjust`, { method: 'POST', body: { type: 'credit', amount: 500, note: 'Seed A' } });
+    await admin.req(`/api/admin/users/${uidB}/wallet-adjust`, { method: 'POST', body: { type: 'credit', amount: 500, note: 'Seed B' } });
+
+    // Place an active LL Exam order for User A
+    const created = await userA.req('/api/orders', {
+      method: 'POST',
+      body: { application_id: '5368219526', dob: '15/08/1998', password: 'AB12CD', state: 'Uttar Pradesh' },
+    });
+    assert.equal(created.status, 201);
+    const activePrimeId = created.data.data.order.primeapi_order_id;
+    assert.ok(activePrimeId);
+
+    // Invalid non-digit Application Number -> 422, ₹0 charged
+    const badFmt = await userA.req('/api/services/ll-exam-pass-password-reset/execute', {
+      method: 'POST',
+      body: { params: { application_id: 'ORD12345' } },
+    });
+    assert.equal(badFmt.status, 422);
+
+    // IDOR: User B cannot trigger reset on User A's Application Number -> 404, ₹0 charged
+    const idor = await userB.req('/api/services/ll-exam-pass-password-reset/execute', {
+      method: 'POST',
+      body: { params: { application_id: '5368219526' } },
+    });
+    assert.equal(idor.status, 404);
+    assert.equal((await userB.req('/api/wallet')).data.data.balance_inr, 500);
+
+    // Owner submits ONLY application_id -> server resolves active order_id & forwards upstream
+    let sentUpstreamParams = null;
+    const origExec = srv.primeApi.executeCatalogService;
+    srv.primeApi.executeCatalogService = async (svc, p) => {
+      sentUpstreamParams = { slug: svc.slug, params: p };
+      return { ok: true, charged: 2, ref_id: 'RSTREF1', message: 'Password SMS resent.', data: { order_status: 'PENDING' } };
+    };
+    const okRes = await userA.req('/api/services/ll-exam-pass-password-reset/execute', {
+      method: 'POST',
+      body: { params: { application_id: '5368219526', order_id: 'SPOOFED_ORDER' } },
+    });
+    srv.primeApi.executeCatalogService = origExec;
+
+    assert.equal(okRes.status, 200);
+    assert.deepEqual(sentUpstreamParams, {
+      slug: 'll-exam-pass-password-reset',
+      params: { order_id: activePrimeId },
+    });
+    assert.equal(okRes.data.data.wallet_balance_inr, 380);
   } finally {
     await srv.close();
   }

@@ -54,8 +54,52 @@ function createAntiTamperMiddleware(config) {
     delete req.headers['x-payment-verified'];
     delete req.headers['x-wallet-credit'];
 
+    // Block HTTP Parameter Pollution (duplicate query keys parsed as arrays).
+    if (req.query && typeof req.query === 'object') {
+      for (const val of Object.values(req.query)) {
+        if (Array.isArray(val)) {
+          return res.status(400).json({
+            status: false,
+            code: 400,
+            error: 'Ambiguous duplicate query parameter.',
+          });
+        }
+      }
+    }
+
     return next();
   };
+}
+
+const DANGEROUS_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function containsDangerousKey(obj, depth = 0, counter = { n: 0 }) {
+  if (!obj || typeof obj !== 'object' || depth > 6) return false;
+  const keys = Object.keys(obj);
+  for (const k of keys) {
+    counter.n += 1;
+    if (counter.n > 200) return false;
+    if (DANGEROUS_PROTO_KEYS.has(k)) return true;
+    const v = obj[k];
+    if (v && typeof v === 'object' && containsDangerousKey(v, depth + 1, counter)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Rejects JSON bodies carrying __proto__, constructor, or prototype own-keys (prototype pollution guard).
+ */
+function rejectPrototypePollution(req, res, next) {
+  if (req.body && typeof req.body === 'object' && containsDangerousKey(req.body)) {
+    return res.status(400).json({
+      status: false,
+      code: 400,
+      error: 'Forbidden property key in request body.',
+    });
+  }
+  return next();
 }
 
 /**
@@ -69,4 +113,4 @@ function parsePositiveIntId(raw) {
   return n;
 }
 
-module.exports = { createAntiTamperMiddleware, parsePositiveIntId };
+module.exports = { createAntiTamperMiddleware, rejectPrototypePollution, parsePositiveIntId };

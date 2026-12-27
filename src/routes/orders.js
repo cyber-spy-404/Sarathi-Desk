@@ -68,7 +68,7 @@ function createOrdersRouter({ db, config, auth, orderService }) {
       processing: ll.processing + svc.processing,
       approved: ll.approved + svc.approved,
       rejected: ll.rejected + svc.rejected,
-      total: ll.pending + ll.processing + ll.approved + ll.rejected + svc.pending + svc.approved + svc.rejected,
+      total: ll.pending + ll.processing + ll.approved + ll.rejected + svc.pending + svc.processing + svc.approved + svc.rejected,
       last_provider_sync_at: llAgg?.last_provider_sync_at || null,
       breakdown: { ll_orders: ll, service_orders: svc },
     };
@@ -109,9 +109,26 @@ function createOrdersRouter({ db, config, auth, orderService }) {
     });
   });
 
+  const EXACT_ORDER_STATUS_ALLOWLIST = new Set([
+    'AWAITING_PAYMENT',
+    'PAYMENT_SUBMITTED',
+    'PAYMENT_REJECTED',
+    'SUBMITTING',
+    'SUBMISSION_FAILED',
+    'PENDING',
+    'PROCESSING',
+    'COMPLETED',
+    'REJECTED',
+    'CANCELLED',
+  ]);
+
+  function escapeLikePattern(str) {
+    return String(str || '').replace(/[\\%_]/g, '\\$&');
+  }
+
   // List authenticated user's orders + their password reset requests.
   router.get('/', (req, res) => {
-    const q = String(req.query.q || '').trim();
+    const q = String(req.query.q || '').trim().slice(0, 80);
     const st = String(req.query.status || '').trim().toUpperCase();
 
     const rows = !st && !q
@@ -131,14 +148,16 @@ function createOrdersRouter({ db, config, auth, orderService }) {
               sql += " AND order_status = 'COMPLETED'";
             } else if (st === 'GROUP_REJECTED') {
               sql += " AND order_status IN ('REJECTED', 'PAYMENT_REJECTED', 'CANCELLED', 'SUBMISSION_FAILED')";
-            } else {
+            } else if (EXACT_ORDER_STATUS_ALLOWLIST.has(st)) {
               sql += ' AND order_status = ?';
               params.push(st);
+            } else {
+              return [];
             }
           }
           if (q) {
-            const like = `%${q}%`;
-            sql += ' AND (order_code LIKE ? OR application_id LIKE ? OR dob LIKE ? OR utr LIKE ? OR primeapi_order_id LIKE ?)';
+            const like = `%${escapeLikePattern(q)}%`;
+            sql += " AND (order_code LIKE ? ESCAPE '\\' OR application_id LIKE ? ESCAPE '\\' OR dob LIKE ? ESCAPE '\\' OR utr LIKE ? ESCAPE '\\' OR primeapi_order_id LIKE ? ESCAPE '\\')";
             params.push(like, like, like, like, like);
           }
           sql += ' ORDER BY created_at DESC LIMIT 200';

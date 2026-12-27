@@ -62,6 +62,15 @@ function createAuthRouter({ db, config, primeApi, payflow = null, auth, qrLogin,
     message: 'Too many QR status checks. Please slow down.',
   });
 
+  // Dedicated registration limit (15-min window per IP) to stop bulk fake-account creation.
+  const registerIpLimit = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: config.rateLimits.registerMax ?? 5,
+    keyFn: (req) => `reg-ip:${req.ip}`,
+    skipFn: skipInTest,
+    message: 'Too many account registrations from this IP. Please wait 15 minutes and try again.',
+  });
+
   // Strict forgot/reset limits (15-min window) to prevent email bombing & token probing.
   const forgotIpLimit = createRateLimiter({
     windowMs: 15 * 60 * 1000,
@@ -88,26 +97,37 @@ function createAuthRouter({ db, config, primeApi, payflow = null, auth, qrLogin,
   // Public non-secret configuration for UI bootstrap (applies signed-in user's custom LL/Reset pricing).
   router.get('/config', (req, res) => {
     const settings = getSettings(db);
+    const overrides = getServiceOverrides(db);
+    const llOv = overrides.get('ll-exam-pass');
+    const llManualOv = overrides.get('ll-exam-pass-manual');
     let llPrice = settings.ll_exam_price_inr;
+    let llManualPrice = llManualOv ? llManualOv.retail_price_inr : settings.ll_exam_price_inr;
     let resetPrice = settings.password_reset_price_inr;
     if (req.user) {
       const userPrices = getUserServicePrices(db, req.user.id);
       if (userPrices.has('ll-exam-pass')) llPrice = userPrices.get('ll-exam-pass');
+      if (userPrices.has('ll-exam-pass-manual')) llManualPrice = userPrices.get('ll-exam-pass-manual');
       if (userPrices.has('ll-exam-pass-password-reset')) resetPrice = userPrices.get('ll-exam-pass-password-reset');
     }
-    const llOv = getServiceOverrides(db).get('ll-exam-pass');
     const llAdminDisabled = llOv ? Boolean(llOv.admin_disabled) : false;
     const llUpstreamAvailable = llOv ? Boolean(llOv.upstream_available) : true;
     const llFulfillmentMode = llOv && llOv.fulfillment_mode === 'manual' ? 'manual' : 'api';
     const llEnabled = (llFulfillmentMode === 'manual' || llUpstreamAvailable) && !llAdminDisabled;
+    const llApiEnabled = llFulfillmentMode === 'api' && llUpstreamAvailable && !llAdminDisabled;
+    const llManualAdminDisabled = llManualOv ? Boolean(llManualOv.admin_disabled) : false;
+    const llManualEnabled = !llManualAdminDisabled;
     res.json({
       status: true,
       data: {
         ll_exam_price_inr: llPrice,
         ll_exam_enabled: llEnabled,
+        ll_exam_api_enabled: llApiEnabled,
         ll_exam_fulfillment_mode: llFulfillmentMode,
         ll_exam_admin_disabled: llAdminDisabled,
         ll_exam_upstream_available: llUpstreamAvailable,
+        ll_exam_manual_price_inr: llManualPrice,
+        ll_exam_manual_enabled: llManualEnabled,
+        ll_exam_manual_admin_disabled: llManualAdminDisabled,
         password_reset_price_inr: resetPrice,
         min_wallet_topup_inr: settings.min_wallet_topup_inr,
         upi_id: settings.upi_id,
@@ -137,12 +157,12 @@ function createAuthRouter({ db, config, primeApi, payflow = null, auth, qrLogin,
     });
   });
 
-  router.post('/auth/register', authWriteLimit, (req, res) => {
+  router.post('/auth/register', authWriteLimit, registerIpLimit, (req, res) => {
     const parsed = validateRegisterInput(req.body);
     if (!parsed.ok) {
       return res.status(422).json({ status: false, code: 422, field: parsed.field, error: parsed.error });
     }
-    const { name, email, phone, password } = parsed.value;
+    const { name, email, phone, password, state, city } = parsed.value;
 
     const dup = db
       .prepare('SELECT email, phone FROM users WHERE email = ? OR phone = ? LIMIT 1')
@@ -159,10 +179,10 @@ function createAuthRouter({ db, config, primeApi, payflow = null, auth, qrLogin,
     const passwordHash = hashPassword(password);
     const info = db
       .prepare(
-        `INSERT INTO users (name, email, phone, password_hash, role, is_active, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 'user', 1, ?, ?)`
+        `INSERT INTO users (name, email, phone, state, city, password_hash, role, is_active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'user', 1, ?, ?)`
       )
-      .run(name, email, phone, passwordHash, now, now);
+      .run(name, email, phone, state, city, passwordHash, now, now);
 
     const userId = Number(info.lastInsertRowid);
     const { csrfToken } = auth.createSession(res, req, userId, 'password');
@@ -176,7 +196,7 @@ function createAuthRouter({ db, config, primeApi, payflow = null, auth, qrLogin,
     });
 
     const user = db
-      .prepare('SELECT id, name, email, phone, role, wallet_balance_inr, created_at FROM users WHERE id = ?')
+      .prepare('SELECT id, name, email, phone, state, city, role, wallet_balance_inr, created_at FROM users WHERE id = ?')
       .get(userId);
     return res.status(201).json({
       status: true,
@@ -237,6 +257,8 @@ function createAuthRouter({ db, config, primeApi, payflow = null, auth, qrLogin,
           name: user.name,
           email: user.email,
           phone: user.phone,
+          state: user.state || null,
+          city: user.city || null,
           role: user.role,
           wallet_balance_inr: Math.round(Number(user.wallet_balance_inr || 0) * 100) / 100,
           created_at: user.created_at,
@@ -459,6 +481,8 @@ function createAuthRouter({ db, config, primeApi, payflow = null, auth, qrLogin,
           name: user.name,
           email: user.email,
           phone: user.phone,
+          state: user.state || null,
+          city: user.city || null,
           role: user.role,
           wallet_balance_inr: Math.round(Number(user.wallet_balance_inr || 0) * 100) / 100,
           created_at: user.created_at,

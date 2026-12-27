@@ -11,6 +11,8 @@ const {
   verifyEnvelope,
 } = require('../src/crypto');
 const {
+  validateRegisterInput,
+  validateLoginInput,
   parseAndValidateDob,
   validateLlOrderInput,
   validatePhotoDataUri,
@@ -201,4 +203,74 @@ test('PayFlow webhook HMAC-SHA256 verifier and pay_url sanitizer block spoofing'
   assert.equal(sanitizePayflowPayUrl('https://pay.example.com/pay/ORD123', 'http://127.0.0.1:8001'), null);
   assert.equal(sanitizePayflowPayUrl('javascript:alert(1)', 'http://127.0.0.1:8001'), null);
   assert.equal(sanitizePayflowPayUrl('//evil.example/pay', 'http://127.0.0.1:8001'), null);
+});
+
+test('Register validator checks state allowlist, city format, and confirm_password match (backwards-compatible when omitted)', () => {
+  const okFull = validateRegisterInput({
+    name: 'Aarav Sharma',
+    email: 'aarav@example.com',
+    phone: '9876543210',
+    state: 'West Bengal',
+    city: 'Kolkata',
+    password: 'StrongPassword!1',
+    confirm_password: 'StrongPassword!1',
+  });
+  assert.equal(okFull.ok, true);
+  assert.equal(okFull.value.state, 'West Bengal');
+  assert.equal(okFull.value.city, 'Kolkata');
+
+  assert.equal(
+    validateRegisterInput({
+      name: 'Aarav Sharma',
+      email: 'aarav@example.com',
+      phone: '9876543210',
+      state: 'Atlantis',
+      city: 'Kolkata',
+      password: 'StrongPassword!1',
+      confirm_password: 'StrongPassword!1',
+    }).field,
+    'state'
+  );
+  assert.equal(
+    validateRegisterInput({
+      name: 'Aarav Sharma',
+      email: 'aarav@example.com',
+      phone: '9876543210',
+      state: 'West Bengal',
+      city: '<script>alert(1)</script>',
+      password: 'StrongPassword!1',
+      confirm_password: 'StrongPassword!1',
+    }).field,
+    'city'
+  );
+  assert.equal(
+    validateRegisterInput({
+      name: 'Aarav Sharma',
+      email: 'aarav@example.com',
+      phone: '9876543210',
+      state: 'West Bengal',
+      city: 'Kolkata',
+      password: 'StrongPassword!1',
+      confirm_password: 'DifferentPassword!2',
+    }).field,
+    'confirm_password'
+  );
+  const okLegacy = validateRegisterInput({
+    name: 'Aarav Sharma',
+    email: 'aarav@example.com',
+    phone: '9876543210',
+    password: 'StrongPassword!1',
+  });
+  assert.equal(okLegacy.ok, true);
+  assert.equal(okLegacy.value.state, null);
+  assert.equal(okLegacy.value.city, null);
+
+  // Strict max-length bounds resist oversized payloads / scrypt DoS.
+  assert.equal(validateRegisterInput({ name: 'A'.repeat(81), email: 'a@b.co', phone: '9876543210', password: 'Password1!' }).field, 'name');
+  assert.equal(validateRegisterInput({ name: 'Aarav', email: `${'a'.repeat(156)}@b.co`, phone: '9876543210', password: 'Password1!' }).field, 'email');
+  assert.equal(validateRegisterInput({ name: 'Aarav', email: 'a@b.co', phone: '9'.repeat(17), password: 'Password1!' }).field, 'phone');
+  assert.equal(validateRegisterInput({ name: 'Aarav', email: 'a@b.co', phone: '9876543210', city: 'C'.repeat(81), password: 'Password1!' }).field, 'city');
+  assert.equal(validateRegisterInput({ name: 'Aarav', email: 'a@b.co', phone: '9876543210', password: 'P'.repeat(129) }).field, 'password');
+  assert.equal(validateLoginInput({ identifier: `${'a'.repeat(160)}@b.co`, password: 'Password1!' }).field, 'identifier');
+  assert.equal(validateLoginInput({ identifier: 'a@b.co', password: 'P'.repeat(129) }).field, 'password');
 });

@@ -33,7 +33,7 @@ test('Individual service pages, provider status summary (Pending/Processing/Appr
     assert.equal(catRes.status, 200);
     assert.deepEqual(
       catRes.data.data.featured.map((s) => s.slug),
-      ['ll-exam-pass', 'voter-mobile-link-instant-2', 'rc-hd-pdf', 'dl-pdf-s7', 'vehicle-puc-request', 'traffic-rto-challan']
+      ['ll-exam-pass', 'll-exam-pass-manual', 'voter-mobile-link-instant-2', 'rc-hd-pdf', 'dl-pdf-s7', 'vehicle-puc-request', 'traffic-rto-challan']
     );
 
     for (const slug of ['rc-details-s7', 'vehicle-insurance-request', 'vehicle-puc-request', 'll-exam-pass']) {
@@ -90,7 +90,7 @@ test('Individual service pages, provider status summary (Pending/Processing/Appr
     });
     await userA.req('/api/services/vehicle-puc-request/execute', {
       method: 'POST',
-      body: { params: { vehicle_number: 'DL01AB1234', mobile_number: '9876543210', fuel_type: 'Petrol' } },
+      body: { params: { vehicle_number: 'DL01AB1234', mobile_number: '9876543210', fuel_type: 'Petrol', terms_accepted: true } },
     });
     await admin.req('/api/admin/services/rc-details-s7', {
       method: 'PATCH',

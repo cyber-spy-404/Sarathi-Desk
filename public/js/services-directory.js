@@ -4,6 +4,7 @@
   const { el, clear, formatInr, svgIcon } = window.SDUi;
 
   const ICONS = {
+    'll-exam': ['M12 15a5 5 0 1 0 0-10 5 5 0 0 0 0 10z', 'M8.5 14.5L7 22l5-3 5 3-1.5-7.5'],
     'driving-licence': ['M5 17h14v-5l-2-5H7l-2 5v5z', 'M7.5 17a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM16.5 17a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z'],
     aadhaar: ['M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M9 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM14 9h4M14 13h4'],
     pan: ['M6 4h11M6 9h11M9 4c4 0 5 5 0 5H6l8 11'],
@@ -237,6 +238,20 @@
         setCsrfToken(meRes.data.csrf_token);
         $('dirWalletPill').hidden = false;
         $('dirWalletBalance').textContent = formatInr(meRes.data.user.wallet_balance_inr || 0);
+        const logoutBtn = $('dirLogoutBtn');
+        if (logoutBtn) {
+          logoutBtn.hidden = false;
+          logoutBtn.addEventListener('click', async () => {
+            logoutBtn.disabled = true;
+            try {
+              await request('/api/auth/logout', { method: 'POST' });
+            } catch {
+              // Redirect cleanly even if session already expired.
+            }
+            setCsrfToken(null);
+            window.location.href = '/';
+          });
+        }
         if (window.SDServicesNav) window.SDServicesNav.setUser(meRes.data.user);
       } else {
         $('dirSignInLink').hidden = false;

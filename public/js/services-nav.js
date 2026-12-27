@@ -6,6 +6,7 @@
   const { el, clear, formatInr, svgIcon } = window.SDUi;
 
   const ICONS = {
+    'll-exam': ['M12 15a5 5 0 1 0 0-10 5 5 0 0 0 0 10z', 'M8.5 14.5L7 22l5-3 5 3-1.5-7.5'],
     'driving-licence': ['M5 17h14v-5l-2-5H7l-2 5v5z', 'M7.5 17a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM16.5 17a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z'],
     aadhaar: ['M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M9 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM14 9h4M14 13h4'],
     pan: ['M6 4h11M6 9h11M9 4c4 0 5 5 0 5H6l8 11'],
@@ -44,6 +45,8 @@
     chevronRight: ['M9 18l6-6-6-6'],
     close: ['M18 6L6 18M6 6l12 12'],
     search: ['M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16z', 'M21 21l-4.35-4.35'],
+    whatsapp: ['M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z'],
+    mail: ['M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z', 'M22 6l-10 7L2 6'],
   };
 
   const TYPE_LABELS = {
@@ -428,7 +431,7 @@
     const searchInput = el('input', {
       type: 'search',
       class: 'nav-drawer-search-input',
-      placeholder: 'Search all 85 services…',
+      placeholder: 'Search all 86 services…',
       'aria-label': 'Filter services in menu',
       onInput: (e) => {
         drawerSearchQuery = e.target.value;
@@ -495,7 +498,20 @@
         { class: 'nav-drawer-quick' },
         makeQuickLink('/?tab=orders', 'cat-color-business', UI_ICONS.orders, 'My Orders'),
         makeQuickLink('/?tab=svchistory', 'cat-color-vehicle', UI_ICONS.download, 'Service History / Downloads'),
-        makeQuickLink('/?tab=security', 'cat-color-passport', UI_ICONS.shield, 'Security & QR Sessions')
+        makeQuickLink('/?tab=security', 'cat-color-passport', UI_ICONS.shield, 'Security & QR Sessions'),
+        el(
+          'a',
+          {
+            class: 'nav-drawer-item',
+            href: '/support/whatsapp',
+            target: '_blank',
+            rel: 'noopener noreferrer',
+            onClick: () => closeDrawer(),
+          },
+          el('span', { class: 'nav-drawer-icon is-whatsapp', 'aria-hidden': 'true' }, svgIcon(UI_ICONS.whatsapp, 18)),
+          el('span', { class: 'nav-drawer-label', text: 'WhatsApp Support' }),
+          svgIcon(UI_ICONS.chevronRight, 16)
+        )
       ),
       drawerAuthSlot,
       el('div', { class: 'nav-drawer-footer' }, themeBtn)

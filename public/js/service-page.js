@@ -1,9 +1,10 @@
 /* Dedicated Individual Service Page Controller (/services/:slug, CSP-safe, zero innerHTML) */
 (function () {
   const { request, setCsrfToken, toast } = window.SDApi;
-  const { el, clear, formatInr, formatIst, statusBadge, renderInputChips, renderRemarkBox, svgIcon } = window.SDUi;
+  const { el, clear, formatInr, formatIst, statusBadge, renderInputChips, renderRemarkBox, renderEmptyState, svgIcon, enableMobileCards, sliceForPreview, renderViewAllFooter } = window.SDUi;
 
   const CATEGORY_ICONS = {
+    'll-exam': ['M12 15a5 5 0 1 0 0-10 5 5 0 0 0 0 10z', 'M8.5 14.5L7 22l5-3 5 3-1.5-7.5'],
     'driving-licence': ['M5 17h14v-5l-2-5H7l-2 5v5z', 'M7.5 17a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM16.5 17a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z'],
     aadhaar: ['M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M9 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM14 9h4M14 13h4M6 17c1-1.5 5-1.5 6 0'],
     pan: ['M6 4h11M6 9h11M9 4c4 0 5 5 0 5H6l8 11'],
@@ -55,6 +56,18 @@
     'This service is intended only for online document purposes.',
   ]);
 
+  const PUC_TERMS = Object.freeze([
+    'OTP verification is mandatory for this service. The OTP will be sent by our Team manually, and our representative will contact the customer directly.',
+    'The vehicle must have a valid Mobile Number linked to it.',
+    'PUC will be done in 1 hour or less; in some cases it can take time.',
+    'Please ensure the vehicle number, mobile number and photos are accurate and readable before submitting.',
+    'After submitting the request, you can check the application status through the portal.',
+    'Submission of the application does not guarantee approval and remains subject to verification and acceptance by the relevant authority/portal.',
+  ]);
+
+  const PUC_IMPORTANT_NOTICE =
+    'Important: If the customer does not receive or respond to the verification call, our representative may reject the submitted data/service request.';
+
   const TWO_WHEELER_TYPES = new Set(['Motorcycle (2W)', 'Scooter (2W)']);
 
   const INSURANCE_TYPE_META = Object.freeze({
@@ -71,6 +84,10 @@
     statusCounts: { pending: 0, processing: 0, approved: 0, rejected: 0, total: 0 },
     liveTimer: null,
     liveInFlight: false,
+    historyExpanded: false,
+    historyRows: [],
+    auditExpanded: false,
+    auditLogs: [],
   };
 
   function syncServiceFilterUI() {
@@ -430,6 +447,7 @@
     const s = state.service;
     const isCallback = s.customFlow === 'manual_callback';
     const isInsurance = s.slug === 'vehicle-insurance-request';
+    const isPuc = s.slug === 'vehicle-puc-request';
     const mount = $('svcFormMount');
     const notice = $('svcNoticeBanner');
     const errBanner = $('svcFormErrorBanner');
@@ -452,15 +470,74 @@
     }
 
     if (s.customFlow === 'll_exam') {
-      notice.className = 'banner banner-info';
-      notice.textContent = 'LL Exam Pass uses our dedicated photo-upload and dynamic UPI QR / instant wallet checkout form.';
+      const isManualExam = s.slug === 'll-exam-pass-manual';
+      const targetMode = isManualExam ? 'manual' : 'api';
+      notice.className = !s.isEnabled ? 'banner banner-danger' : isManualExam ? 'banner banner-warn' : 'banner banner-info';
+      notice.textContent = !s.isEnabled
+        ? s.upstreamAvailable === false
+          ? 'Automatic (API Exam) is temporarily unavailable right now. You can switch to Manual Exam below.'
+          : 'This LL Exam option is temporarily paused by the administrator.'
+        : isManualExam
+          ? 'Manual Exam: completed by our team, stored securely in our spreadsheet, emailed to admin, and proof screenshot uploaded upon completion.'
+          : 'Automatic (API Exam): submitted instantly via automated API with live status tracking and auto-refund if rejected.';
       notice.hidden = false;
+
+      const switcher = el(
+        'div',
+        { class: 'choice-grid', role: 'group', 'aria-label': 'Switch LL Exam category' },
+        el(
+          'a',
+          {
+            class: `choice-card${isManualExam ? ' is-selected' : ''}`,
+            href: '/services/ll-exam-pass-manual',
+            style: 'text-decoration:none;',
+          },
+          el(
+            'span',
+            { class: 'choice-card-text' },
+            el('span', { class: 'choice-card-title', text: 'Manual Exam' }),
+            el('span', { class: 'choice-card-sub', text: 'Team-assisted with proof screenshot' })
+          ),
+          el('span', { class: 'choice-radio-dot', 'aria-hidden': 'true' })
+        ),
+        el(
+          'a',
+          {
+            class: `choice-card${!isManualExam ? ' is-selected' : ''}`,
+            href: '/services/ll-exam-pass',
+            style: 'text-decoration:none;',
+          },
+          el(
+            'span',
+            { class: 'choice-card-text' },
+            el('span', { class: 'choice-card-title', text: 'Automatic (API Exam)' }),
+            el('span', { class: 'choice-card-sub', text: 'Instant automated submission' })
+          ),
+          el('span', { class: 'choice-radio-dot', 'aria-hidden': 'true' })
+        )
+      );
+
       mount.appendChild(
         el(
           'div',
-          { class: 'row-between' },
-          el('span', { class: 'field-hint', text: `Flat fee ${formatInr(s.retailPriceInr)} • auto-refunded if rejected upstream.` }),
-          el('a', { class: 'btn btn-primary btn-lg', href: '/?tab=new', text: 'Open LL Exam Order Form' })
+          { class: 'stack' },
+          switcher,
+          el(
+            'div',
+            { class: 'row-between' },
+            el('span', { class: 'field-hint', text: `Flat fee ${formatInr(s.retailPriceInr)} • auto-refunded if rejected.` }),
+            s.isEnabled
+              ? el('a', {
+                  class: 'btn btn-primary btn-lg',
+                  href: `/?tab=new&mode=${targetMode}`,
+                  text: isManualExam ? 'Open Manual Exam Form' : 'Open Automatic (API Exam) Form',
+                })
+              : el('a', {
+                  class: 'btn btn-secondary btn-lg',
+                  href: isManualExam ? '/services/ll-exam-pass' : '/services/ll-exam-pass-manual',
+                  text: isManualExam ? 'Switch to Automatic (API Exam)' : 'Switch to Manual Exam',
+                })
+          )
         )
       );
       return;
@@ -571,7 +648,8 @@
     for (const p of s.params) {
       const id = `svcPage-${p.name}`;
 
-      if (isInsurance && p.name === 'terms_accepted') {
+      if ((isInsurance || isPuc) && p.name === 'terms_accepted') {
+        const activeTerms = isPuc ? PUC_TERMS : INSURANCE_TERMS;
         termsErrEl = el('span', { class: 'field-error', hidden: true });
         termsCheckbox = el('input', {
           id,
@@ -587,7 +665,7 @@
         const list = el(
           'ol',
           { class: 'terms-list' },
-          ...INSURANCE_TERMS.map((termText, idx) =>
+          ...activeTerms.map((termText, idx) =>
             el(
               'li',
               { class: 'terms-item' },
@@ -604,9 +682,12 @@
               'div',
               { class: 'terms-head' },
               el('span', { class: 'terms-title', text: 'Terms & Disclaimer' }),
-              el('span', { class: 'badge badge-info mono', text: '6 terms' })
+              el('span', { class: 'badge badge-info mono', text: `${activeTerms.length} terms` })
             ),
-            el('div', { class: 'terms-box', tabindex: '0', 'aria-label': 'Insurance Terms and Disclaimer' }, list),
+            el('div', { class: 'terms-box', tabindex: '0', 'aria-label': `${isPuc ? 'PUC' : 'Insurance'} Terms and Disclaimer` }, list),
+            isPuc
+              ? el('div', { class: 'banner banner-warn', role: 'note', style: 'margin:0;font-size:13px;', text: PUC_IMPORTANT_NOTICE })
+              : null,
             el(
               'label',
               { class: 'terms-consent', for: id },
@@ -854,7 +935,7 @@
           'select',
           { id, class: 'select', required: p.required },
           el('option', { value: '', text: `Select ${p.label}` }),
-          ...p.options.map((opt) => el('option', { value: opt, text: opt }))
+          ...p.options.map((opt) => el('option', { value: opt, text: (p.optionLabels && p.optionLabels[opt]) || opt }))
         );
       } else if (p.type === 'textarea') {
         input = el('textarea', {
@@ -950,7 +1031,7 @@
           clearBtn
         );
       } else {
-        const isNumericId = p.name === 'aadhaar_number' || p.name === 'mobile_number' || p.name === 'mobile';
+        const isNumericId = p.name === 'aadhaar_number' || p.name === 'mobile_number' || p.name === 'mobile' || p.name === 'application_id';
         const isUpperCode = p.name === 'pan_number' || p.name === 'pan' || p.name === 'vehicle_number' || p.name === 'rc_number';
         input = el('input', {
           id,
@@ -981,7 +1062,7 @@
         el(
           'div',
           { class: 'field', style: spanFull ? 'grid-column:1 / -1;' : '' },
-          el('label', { class: 'field-label', for: id, text: `${p.label}${p.required ? ' *' : ''}` }),
+          el('label', { class: 'field-label', for: id, text: `${p.label}${p.required && p.name !== 'card_type' ? ' *' : ''}` }),
           customFieldBody || fileWrap || input,
           fieldExtraHint,
           er
@@ -995,32 +1076,41 @@
       disabled: needsTopup,
       text: needsTopup
         ? `Insufficient Balance (Need ${formatInr(price)})`
-        : isCallback
-          ? price > 0
-            ? `Pay ${formatInr(price)} & Request Callback`
-            : isInsurance
-              ? 'Submit Application'
-              : s.slug === 'traffic-rto-challan'
-                ? 'Submit Challan Request'
-                : s.slug === 'vehicle-puc-request'
-                  ? "Request PUC (We'll contact within 1 hour for OTP)"
-                  : "Request Insurance (We'll contact within 1 hour)"
-          : s.fulfillmentMode === 'manual'
+        : isPuc
+          ? `Pay ${formatInr(price > 0 ? price : 120)}`
+          : isCallback
             ? price > 0
-              ? `Pay ${formatInr(price)} & Submit for Manual Processing`
-              : 'Submit Manual Request'
-            : price > 0
-              ? `Pay ${formatInr(price)} from Wallet & Run`
-              : 'Run Free Service Check',
+              ? `Pay ${formatInr(price)} & Request Callback`
+              : isInsurance
+                ? 'Submit Application'
+                : s.slug === 'traffic-rto-challan'
+                  ? 'Submit Challan Request'
+                  : "Request Insurance (We'll contact within 1 hour)"
+            : s.fulfillmentMode === 'manual'
+              ? price > 0
+                ? `Pay ${formatInr(price)} & Submit for Manual Processing`
+                : 'Submit Manual Request'
+              : price > 0
+                ? `Pay ${formatInr(price)} & Submit`
+                : 'Run Free Service Check',
     });
+
+    const footerRight = needsTopup
+      ? el('a', { class: 'btn btn-secondary btn-lg', href: '/?tab=wallet', text: 'Add Money (Min ₹500)' })
+      : isPuc
+        ? el(
+            'div',
+            { class: 'stack', style: 'gap:4px;align-items:flex-end;' },
+            submitBtn,
+            el('span', { class: 'field-hint', text: "We'll contact within 1 hour" })
+          )
+        : submitBtn;
 
     const footerActions = el(
       'div',
-      { class: 'row-between' },
+      { class: 'row-between', style: isPuc ? 'align-items:flex-start;' : '' },
       el('span', { class: 'field-hint mono', text: `Wallet: ${formatInr(state.walletBalance)}` }),
-      needsTopup
-        ? el('a', { class: 'btn btn-secondary btn-lg', href: '/?tab=wallet', text: 'Add Money (Min ₹500)' })
-        : submitBtn
+      footerRight
     );
 
     const rcHelperCard = isInsurance
@@ -1075,7 +1165,7 @@
             }
           }
 
-          if (isInsurance && !params.terms_accepted && termsErrEl) {
+          if ((isInsurance || isPuc) && !params.terms_accepted && termsErrEl) {
             termsErrEl.textContent = 'Please read and accept the Terms & Disclaimer to continue.';
             termsErrEl.hidden = false;
             if (termsCheckbox) termsCheckbox.focus();
@@ -1192,40 +1282,63 @@
       card.hidden = false;
       syncServiceFilterUI();
       if (!rows.length) {
+        const isLlSlug = state.service.slug === 'll-exam-pass' || state.service.slug === 'll-exam-pass-manual';
         if (state.statusFilter && state.statusFilter !== 'ALL') {
-          const labels = {
-            GROUP_PENDING: 'Pending',
-            GROUP_PROCESSING: 'Processing',
-            GROUP_APPROVED: 'Approved',
-            GROUP_REJECTED: 'Rejected',
+          const emptyMap = {
+            GROUP_PENDING: {
+              tone: 'pending',
+              title: isLlSlug ? 'No pending orders' : 'No pending requests',
+              iconPaths: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M12 6v6l4 2'],
+            },
+            GROUP_PROCESSING: {
+              tone: 'processing',
+              title: isLlSlug ? 'No processing orders' : 'No processing requests',
+              iconPaths: ['M21 12a9 9 0 1 1-6.219-8.56', 'M12 8v4l2.5 1.5'],
+            },
+            GROUP_APPROVED: {
+              tone: 'approved',
+              title: isLlSlug ? 'No approved orders' : 'No approved requests',
+              iconPaths: ['M22 11.08V12a10 10 0 1 1-5.93-9.14', 'M22 4L12 14.01l-3-3'],
+            },
+            GROUP_REJECTED: {
+              tone: 'rejected',
+              title: isLlSlug ? 'No rejected orders' : 'No rejected requests',
+              iconPaths: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M15 9l-6 6M9 9l6 6'],
+            },
           };
-          const label = labels[state.statusFilter] || state.statusFilter;
+          const spec = emptyMap[state.statusFilter] || {
+            tone: 'neutral',
+            title: 'No matching requests',
+            iconPaths: ['M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16z', 'M21 21l-4.35-4.35'],
+          };
           container.appendChild(
-            el(
-              'div',
-              { class: 'empty-state' },
-              el('h3', { class: 'empty-title', text: `No ${label} runs yet` }),
-              el('p', {
-                class: 'empty-desc',
-                text: state.service.slug === 'll-exam-pass'
-                  ? 'LL Exam orders are tracked under My Orders on the dashboard.'
-                  : `There are currently no ${label.toLowerCase()} runs for this service. Live updates stay active.`,
-              }),
-              el('div', { class: 'row', style: 'gap:8px;justify-content:center;flex-wrap:wrap;' },
-                el('button', {
-                  type: 'button',
-                  class: 'btn btn-secondary btn-sm',
-                  text: 'Show All Runs',
-                  onClick: () => setServiceStatusFilter('ALL'),
-                }),
-                state.service.slug === 'll-exam-pass'
-                  ? el('a', { class: 'btn btn-primary btn-sm', href: '/?tab=orders', text: 'Open My Orders' })
-                  : null
-              )
-            )
+            renderEmptyState({
+              iconPaths: spec.iconPaths,
+              tone: spec.tone,
+              title: spec.title,
+              description: isLlSlug
+                ? 'LL Exam orders are tracked live under My Orders on your dashboard.'
+                : 'Nothing matches this status right now. Live updates refresh every 15 seconds.',
+              ctaLabel: 'Show All Runs',
+              ctaVariant: 'secondary',
+              onCta: () => setServiceStatusFilter('ALL'),
+            })
           );
+          if (isLlSlug) {
+            container.appendChild(
+              el('div', { style: 'text-align:center;margin-top:-12px;padding-bottom:12px;' },
+                el('a', { class: 'btn btn-primary btn-sm', href: '/?tab=orders', text: 'Open My Orders' })
+              )
+            );
+          }
         } else {
-          container.appendChild(el('p', { class: 'field-hint', text: 'No runs yet for this service. Submit the form above to get started.' }));
+          container.appendChild(
+            renderEmptyState({
+              iconPaths: ['M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z', 'M14 2v6h6'],
+              title: 'No requests yet',
+              description: 'Submit the form above to start tracking requests for this service.',
+            })
+          );
         }
         return;
       }
@@ -1233,7 +1346,9 @@
       const tbl = el('table');
       tbl.appendChild(el('thead', {}, el('tr', {}, ['Code', 'Input', 'Amount', 'Status', 'Action'].map((h) => el('th', { text: h })))));
       const tbody = el('tbody');
-      for (const o of rows) {
+      state.historyRows = rows;
+      const histPreview = sliceForPreview(rows, { expanded: state.historyExpanded, limit: 5 });
+      for (const o of histPreview.visible) {
         const isChallan = o.service_slug === 'traffic-rto-challan';
         const isChallanUnpaid = isChallan && !o.paid;
         const isChallanReadyToPay = isChallanUnpaid && o.challan_stage === 'AWAITING_PAYMENT' && o.status === 'PENDING';
@@ -1355,7 +1470,22 @@
       }
       tbl.appendChild(tbody);
       wrap.appendChild(tbl);
+      enableMobileCards(wrap);
       container.appendChild(wrap);
+      const histFooter = histPreview.hasMore
+        ? renderViewAllFooter({
+            total: histPreview.total,
+            visibleCount: histPreview.visible.length,
+            expanded: state.historyExpanded,
+            label: 'runs',
+            scrollTarget: $('svcHistoryCard'),
+            onToggle: (next) => {
+              state.historyExpanded = next;
+              loadServiceHistory();
+            },
+          })
+        : null;
+      if (histFooter) container.appendChild(histFooter);
     } catch {
       // Quiet fallback.
     }
@@ -1381,7 +1511,9 @@
       const tbl = el('table');
       tbl.appendChild(el('thead', {}, el('tr', {}, ['Time (IST)', 'Event', 'Order', 'Latency', 'Status', 'Summary'].map((h) => el('th', { text: h })))));
       const tbody = el('tbody');
-      for (const l of logs) {
+      state.auditLogs = logs;
+      const auditPreview = sliceForPreview(logs, { expanded: state.auditExpanded, limit: 5 });
+      for (const l of auditPreview.visible) {
         const ms = l.duration_ms !== null && l.duration_ms !== undefined ? Number(l.duration_ms) : null;
         const latencyTone = ms === null ? '' : ms < 250 ? ' is-fast' : ms < 1000 ? ' is-mid' : ' is-slow';
         const summaryStr = String(l.summary_safe || '').trim();
@@ -1416,7 +1548,22 @@
       }
       tbl.appendChild(tbody);
       wrap.appendChild(tbl);
+      enableMobileCards(wrap);
       container.appendChild(wrap);
+      const auditFooter = auditPreview.hasMore
+        ? renderViewAllFooter({
+            total: auditPreview.total,
+            visibleCount: auditPreview.visible.length,
+            expanded: state.auditExpanded,
+            label: 'events',
+            scrollTarget: $('svcAuditCard'),
+            onToggle: (next) => {
+              state.auditExpanded = next;
+              loadServiceAudit();
+            },
+          })
+        : null;
+      if (auditFooter) container.appendChild(auditFooter);
     } catch {
       // Quiet fallback.
     }
@@ -1476,6 +1623,20 @@
         $('svcHeaderWalletPill').hidden = false;
         $('svcHeaderWalletBalance').textContent = formatInr(state.walletBalance);
         $('svcSignInLink').hidden = true;
+        const logoutBtn = $('svcLogoutBtn');
+        if (logoutBtn) {
+          logoutBtn.hidden = false;
+          logoutBtn.addEventListener('click', async () => {
+            logoutBtn.disabled = true;
+            try {
+              await request('/api/auth/logout', { method: 'POST' });
+            } catch {
+              // Redirect cleanly even if session already expired.
+            }
+            setCsrfToken(null);
+            window.location.href = '/';
+          });
+        }
         if (window.SDServicesNav) window.SDServicesNav.setUser(state.user);
       } else {
         $('svcSignInLink').hidden = false;
@@ -1500,8 +1661,6 @@
 
       const s = state.service;
       document.title = `${s.name} — SarathiDesk`;
-      $('svcCrumbCat').textContent = state.category.name;
-      $('svcCrumbName').textContent = s.name;
       const iconBox = $('svcHeroIcon');
       iconBox.className = `feat-icon cat-color-${s.categoryId}`;
       clear(iconBox);

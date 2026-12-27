@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS users (
   email TEXT NOT NULL UNIQUE,
   phone TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
+  state TEXT,
+  city TEXT,
   role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
   wallet_balance_inr REAL NOT NULL DEFAULT 0 CHECK (wallet_balance_inr >= 0),
   is_active INTEGER NOT NULL DEFAULT 1,
@@ -357,6 +359,12 @@ function openDatabase(config) {
   const userCols = db.prepare('PRAGMA table_info(users)').all();
   if (!userCols.some((c) => c.name === 'wallet_balance_inr')) {
     db.exec('ALTER TABLE users ADD COLUMN wallet_balance_inr REAL NOT NULL DEFAULT 0');
+  }
+  if (!userCols.some((c) => c.name === 'state')) {
+    db.exec('ALTER TABLE users ADD COLUMN state TEXT');
+  }
+  if (!userCols.some((c) => c.name === 'city')) {
+    db.exec('ALTER TABLE users ADD COLUMN city TEXT');
   }
   const orderCols = db.prepare('PRAGMA table_info(orders)').all();
   if (!orderCols.some((c) => c.name === 'payment_method')) {

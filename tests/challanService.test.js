@@ -13,7 +13,7 @@ const VALID_PNG_DATA_URI =
     Buffer.alloc(3000, 0),
   ]).toString('base64');
 
-test('Traffic / RTO Challan: hot service, 22 cats / 85 svcs, 2-step quote -> wallet pay -> download + anti-fraud guards', async () => {
+test('Traffic / RTO Challan: hot service, 23 cats / 86 svcs, 2-step quote -> wallet pay -> download + anti-fraud guards', async () => {
   const srv = await createTestServer();
   try {
     const userA = srv.client();
@@ -33,40 +33,35 @@ test('Traffic / RTO Challan: hot service, 22 cats / 85 svcs, 2-step quote -> wal
       body: { identifier: srv.config.adminEmail, password: srv.config.adminPassword },
     });
 
-    // 1. Catalog exposes 22 categories, 85 services, and traffic-rto-challan in Hot Services + dedicated page.
+    // 1. Catalog exposes 23 categories, 86 services, and traffic-rto-challan in Hot Services + dedicated page.
     const cat = await userA.req('/api/services/catalog');
     assert.equal(cat.status, 200);
-    assert.equal(cat.data.data.totalCategories, 22);
-    assert.equal(cat.data.data.totalServices, 85);
+    assert.equal(cat.data.data.totalCategories, 23);
+    assert.equal(cat.data.data.totalServices, 86);
     assert.ok(cat.data.data.featured.some((s) => s.slug === 'traffic-rto-challan'));
     assert.equal((await userA.req('/services/traffic-rto-challan')).status, 200);
 
-    // 2. Validation requires vehicle_number, valid 10-digit mobile_number, and at least 1 valid state.
+    // 2. Validation requires vehicle_number and valid 10-digit mobile_number; user state selection is removed (admin-only).
+    const insDef = cat.data.data.categories.flatMap((c) => c.services).find((s) => s.slug === 'vehicle-insurance-request');
+    const chDef = cat.data.data.categories.flatMap((c) => c.services).find((s) => s.slug === 'traffic-rto-challan');
+    assert.ok(insDef && !insDef.params.some((p) => p.type === 'multi_state' || p.name === 'state' || p.name === 'states'));
+    assert.ok(chDef && !chDef.params.some((p) => p.type === 'multi_state' || p.name === 'state' || p.name === 'states'));
+
     const bad1 = await userA.req('/api/services/traffic-rto-challan/execute', {
       method: 'POST',
-      body: { params: { mobile_number: '9876540001', states: ['Delhi'] } },
+      body: { params: { mobile_number: '9876540001' } },
     });
     assert.equal(bad1.status, 422);
     const bad2 = await userA.req('/api/services/traffic-rto-challan/execute', {
       method: 'POST',
-      body: { params: { vehicle_number: 'DL01AB1234', mobile_number: '12345', states: ['Delhi'] } },
+      body: { params: { vehicle_number: 'DL01AB1234', mobile_number: '12345' } },
     });
     assert.equal(bad2.status, 422);
-    const bad3 = await userA.req('/api/services/traffic-rto-challan/execute', {
-      method: 'POST',
-      body: { params: { vehicle_number: 'DL01AB1234', mobile_number: '9876540001', states: [] } },
-    });
-    assert.equal(bad3.status, 422);
-    const bad4 = await userA.req('/api/services/traffic-rto-challan/execute', {
-      method: 'POST',
-      body: { params: { vehicle_number: 'DL01AB1234', mobile_number: '9876540001', states: ['Delhi', 'FakeState'] } },
-    });
-    assert.equal(bad4.status, 422);
 
-    // 3. Submit request: charges ₹0, status PENDING, stage AWAITING_QUOTE, user-selected states saved.
+    // 3. Submit request: charges ₹0, status PENDING, stage AWAITING_QUOTE; any client-sent states are ignored for users.
     const sub1 = await userA.req('/api/services/traffic-rto-challan/execute', {
       method: 'POST',
-      body: { params: { vehicle_number: 'dl 01 ab 1234', mobile_number: '9876540001', states: ['Delhi', 'Uttar Pradesh', 'Delhi'] } },
+      body: { params: { vehicle_number: 'dl 01 ab 1234', mobile_number: '9876540001', states: ['Delhi', 'Uttar Pradesh'] } },
     });
     assert.equal(sub1.status, 200);
     const o1 = sub1.data.data.order;
@@ -74,8 +69,8 @@ test('Traffic / RTO Challan: hot service, 22 cats / 85 svcs, 2-step quote -> wal
     assert.equal(o1.price_charged_inr, 0);
     assert.equal(o1.challan_stage, 'AWAITING_QUOTE');
     assert.equal(o1.paid, false);
-    assert.deepEqual(o1.challan_states, ['Delhi', 'Uttar Pradesh']);
-    assert.equal(o1.challan_state, 'Delhi, Uttar Pradesh');
+    assert.deepEqual(o1.challan_states, []);
+    assert.equal(o1.challan_state, null);
     assert.match(o1.primeapi_message, /pending.*amount.*state.*pay.*download/i);
 
     // 4. RBAC & input validation on admin quote endpoint.
@@ -97,6 +92,13 @@ test('Traffic / RTO Challan: hot service, 22 cats / 85 svcs, 2-step quote -> wal
       (await admin.req(`/api/admin/service-orders/${o1.id}/challan-quote`, {
         method: 'POST',
         body: { amount: 500, state: 'FakeState' },
+      })).status,
+      422
+    );
+    assert.equal(
+      (await admin.req(`/api/admin/service-orders/${o1.id}/challan-quote`, {
+        method: 'POST',
+        body: { amount: 500 },
       })).status,
       422
     );

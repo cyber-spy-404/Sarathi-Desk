@@ -1,20 +1,13 @@
 /* Lightweight client-side UI deterrent matching PrimeAPI ergonomics.
  * NOTE: Client-side checks cannot replace server-side authorization, validation, or signatures.
- * Intentionally preserves copy/paste and keyboard navigation inside form fields.
+ * Blocks right-click globally (including form fields) while preserving keyboard copy/paste and navigation.
  */
 (function () {
-  // Re-enabled for hardened production security (keeps editable form fields usable).
+  // Re-enabled for hardened production security (keyboard copy/paste inside inputs stays enabled).
   const DEVTOOLS_GUARD_ENABLED = true;
   if (!DEVTOOLS_GUARD_ENABLED) return;
 
-  function isEditableTarget(el) {
-    if (!el || !(el instanceof HTMLElement)) return false;
-    const tag = el.tagName;
-    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
-  }
-
   document.addEventListener('contextmenu', (e) => {
-    if (isEditableTarget(e.target)) return;
     e.preventDefault();
   });
 

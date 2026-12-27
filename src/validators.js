@@ -28,26 +28,61 @@ function normalizeIdentifier(raw) {
   return { type: 'phone', value: normalizePhone(trimmed) };
 }
 
-function validateRegisterInput(body) {
-  const name = String(body?.name || '').trim().replace(/\s+/g, ' ');
-  const email = normalizeEmail(body?.email);
-  const phone = normalizePhone(body?.phone);
-  const password = String(body?.password || '');
+const CITY_RE = /^[A-Za-z][A-Za-z .'-]{1,79}$/;
 
-  if (name.length < 2 || name.length > 80) {
+function validateRegisterInput(body) {
+  const rawName = String(body?.name || '').trim();
+  const name = rawName.replace(/\s+/g, ' ');
+  const rawEmail = String(body?.email || '').trim();
+  const email = normalizeEmail(rawEmail);
+  const rawPhone = String(body?.phone || '').trim();
+  const phone = normalizePhone(rawPhone);
+  const password = String(body?.password || '');
+  const hasConfirm =
+    body !== null &&
+    typeof body === 'object' &&
+    (Object.prototype.hasOwnProperty.call(body, 'confirm_password') ||
+      Object.prototype.hasOwnProperty.call(body, 'confirmPassword'));
+  const confirmPassword = hasConfirm
+    ? String(body.confirm_password ?? body.confirmPassword ?? '')
+    : null;
+  const rawState = String(body?.state || '').trim();
+  const rawCityInput = String(body?.city || '').trim();
+  const rawCity = rawCityInput.replace(/\s+/g, ' ');
+
+  if (rawName.length > 80 || name.length < 2 || name.length > 80) {
     return { ok: false, field: 'name', error: 'Full name must be between 2 and 80 characters.' };
   }
-  if (!EMAIL_RE.test(email) || email.length > 160) {
-    return { ok: false, field: 'email', error: 'Enter a valid email address.' };
+  if (rawEmail.length > 160 || !EMAIL_RE.test(email) || email.length > 160) {
+    return { ok: false, field: 'email', error: 'Enter a valid email address (max 160 characters).' };
   }
-  if (!PHONE_RE.test(phone)) {
+  if (rawPhone.length > 16 || !PHONE_RE.test(phone)) {
     return { ok: false, field: 'phone', error: 'Enter a valid 10-digit Indian mobile number.' };
   }
+  if (rawState.length > 60 || (rawState && !PRIMEAPI_STATES_SET.has(rawState))) {
+    return { ok: false, field: 'state', error: 'Select a valid State or Union Territory from the list.' };
+  }
+  if (rawCityInput.length > 80 || (rawCity && !CITY_RE.test(rawCity))) {
+    return { ok: false, field: 'city', error: 'Enter a valid city name (2–80 letters).' };
+  }
   if (password.length < 8 || password.length > 128) {
-    return { ok: false, field: 'password', error: 'Password must be at least 8 characters long.' };
+    return { ok: false, field: 'password', error: 'Password must be between 8 and 128 characters.' };
+  }
+  if (hasConfirm && confirmPassword !== password) {
+    return { ok: false, field: 'confirm_password', error: 'Passwords do not match.' };
   }
 
-  return { ok: true, value: { name, email, phone, password } };
+  return {
+    ok: true,
+    value: {
+      name,
+      email,
+      phone,
+      password,
+      state: rawState || null,
+      city: rawCity || null,
+    },
+  };
 }
 
 function validateLoginInput(body) {
@@ -56,8 +91,14 @@ function validateLoginInput(body) {
   if (!rawIdentifier) {
     return { ok: false, field: 'identifier', error: 'Enter your email address or mobile number.' };
   }
+  if (rawIdentifier.length > 160) {
+    return { ok: false, field: 'identifier', error: 'Email or mobile number is too long (max 160 characters).' };
+  }
   if (!password) {
     return { ok: false, field: 'password', error: 'Enter your password.' };
+  }
+  if (password.length > 128) {
+    return { ok: false, field: 'password', error: 'Password exceeds maximum allowed length (128 characters).' };
   }
   const id = normalizeIdentifier(rawIdentifier);
   if (id.type === 'email' && !EMAIL_RE.test(id.value)) {
@@ -210,6 +251,19 @@ function validateLlOrderInput(body) {
     return { ok: false, field: 'photo', error: photoResult.error };
   }
 
+  let mode = null;
+  if (body?.mode !== undefined && body?.mode !== null && String(body.mode).trim() !== '') {
+    const rawMode = String(body.mode).trim().toLowerCase();
+    if (rawMode !== 'manual' && rawMode !== 'api') {
+      return {
+        ok: false,
+        field: 'mode',
+        error: 'Invalid exam mode. Choose Manual Exam or Automatic (API Exam).',
+      };
+    }
+    mode = rawMode;
+  }
+
   return {
     ok: true,
     value: {
@@ -218,6 +272,7 @@ function validateLlOrderInput(body) {
       llPassword,
       state: stateInput,
       photo: photoResult.value,
+      mode,
     },
   };
 }

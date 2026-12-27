@@ -341,37 +341,84 @@ function createOrderService(db, config, primeApi, walletService = null, payflow 
     };
   }
 
-  function getLlExamMode() {
-    const ov = getServiceOverrides(db).get('ll-exam-pass');
+  function getLlExamMode(requestedMode = null) {
+    const overrides = getServiceOverrides(db);
+    if (requestedMode === 'manual') {
+      const ov = overrides.get('ll-exam-pass-manual');
+      const adminDisabled = ov ? Boolean(ov.admin_disabled) : false;
+      return {
+        slug: 'll-exam-pass-manual',
+        requestedMode: 'manual',
+        adminDisabled,
+        upstreamAvailable: true,
+        fulfillmentMode: 'manual',
+        configuredMode: 'manual',
+        isEnabled: !adminDisabled,
+        override: ov || null,
+      };
+    }
+
+    const ov = overrides.get('ll-exam-pass');
     const adminDisabled = ov ? Boolean(ov.admin_disabled) : false;
     const upstreamAvailable = ov ? Boolean(ov.upstream_available) : true;
-    const fulfillmentMode = ov && ov.fulfillment_mode === 'manual' ? 'manual' : 'api';
+    const configuredMode = ov && ov.fulfillment_mode === 'manual' ? 'manual' : 'api';
+
+    if (requestedMode === 'api') {
+      return {
+        slug: 'll-exam-pass',
+        requestedMode: 'api',
+        adminDisabled,
+        upstreamAvailable,
+        fulfillmentMode: 'api',
+        configuredMode,
+        isEnabled: configuredMode === 'api' && upstreamAvailable && !adminDisabled,
+        override: ov || null,
+      };
+    }
+
     return {
+      slug: 'll-exam-pass',
+      requestedMode: null,
       adminDisabled,
       upstreamAvailable,
-      fulfillmentMode,
-      isEnabled: (fulfillmentMode === 'manual' || upstreamAvailable) && !adminDisabled,
+      fulfillmentMode: configuredMode,
+      configuredMode,
+      isEnabled: (configuredMode === 'manual' || upstreamAvailable) && !adminDisabled,
+      override: ov || null,
     };
   }
 
-  async function createOrder({ userId, applicationId, dob, llPassword, state, photo, ip }) {
-    const llMode = getLlExamMode();
+  async function createOrder({ userId, applicationId, dob, llPassword, state, photo, mode = null, ip }) {
+    const llMode = getLlExamMode(mode);
     if (!llMode.isEnabled) {
-      return {
-        ok: false,
-        code: 403,
-        error: llMode.adminDisabled
-          ? 'LL Exam Pass service is temporarily paused by the administrator. Please check back soon.'
-          : 'This service is temporarily unavailable right now. Please try again in a few minutes.',
-      };
+      let errMsg;
+      if (llMode.requestedMode === 'manual') {
+        errMsg = 'Manual Exam service is temporarily paused by the administrator. Please check back soon.';
+      } else if (llMode.requestedMode === 'api' && llMode.configuredMode === 'manual' && !llMode.adminDisabled) {
+        errMsg = 'Automatic (API Exam) is temporarily paused. Please choose Manual Exam instead.';
+      } else if (llMode.adminDisabled) {
+        errMsg = 'LL Exam Pass service is temporarily paused by the administrator. Please check back soon.';
+      } else {
+        errMsg = 'This service is temporarily unavailable right now. Please try again in a few minutes.';
+      }
+      return { ok: false, code: 403, error: errMsg };
     }
 
     const isManualMode = llMode.fulfillmentMode === 'manual';
     const settings = getSettings(db);
     const userPrices = getUserServicePrices(db, userId);
-    const priceInr = userPrices.has('ll-exam-pass')
-      ? userPrices.get('ll-exam-pass')
-      : settings.ll_exam_price_inr; // Server-enforced price (per-user override or global ₹100)
+    let priceInr;
+    if (llMode.slug === 'll-exam-pass-manual') {
+      priceInr = userPrices.has('ll-exam-pass-manual')
+        ? userPrices.get('ll-exam-pass-manual')
+        : llMode.override
+          ? llMode.override.retail_price_inr
+          : settings.ll_exam_price_inr;
+    } else {
+      priceInr = userPrices.has('ll-exam-pass')
+        ? userPrices.get('ll-exam-pass')
+        : settings.ll_exam_price_inr; // Server-enforced price (per-user override or global ₹100)
+    }
     const orderCode = generateOrderCode('LL');
     const now = new Date().toISOString();
     const encPass = encryptText(llPassword, config.dataEncryptionKey);
@@ -1817,8 +1864,14 @@ function createOrderService(db, config, primeApi, walletService = null, payflow 
     return res;
   }
 
-  function rejectOrderManually({ orderId, actorUserId, reason, ip }) {
+  function rejectOrderManually({ orderId, actorUserId, reason, screenshotDataUri = null, ip }) {
     const cleanReason = String(reason || 'Rejected manually by admin.').trim().slice(0, 300);
+    let uploaded = null;
+    if (screenshotDataUri) {
+      const checked = validatePhotoDataUri(screenshotDataUri);
+      if (!checked.ok) return { ok: false, code: 422, error: checked.error };
+      uploaded = checked.value;
+    }
     let notifyMeta = null;
     const res = runInTransaction(db, () => {
       const order = db.prepare('SELECT * FROM orders WHERE id = ? LIMIT 1').get(orderId);
@@ -1837,6 +1890,15 @@ function createOrderService(db, config, primeApi, walletService = null, payflow 
         };
       }
 
+      let screenshotFilename = order.screenshot_path;
+      let screenshotMime = order.screenshot_mime;
+      let screenshotAvail = order.screenshot_available ? 1 : 0;
+      if (uploaded) {
+        screenshotFilename = savePrivateFile(config.screenshotsDir, uploaded.buffer, uploaded.ext);
+        screenshotMime = uploaded.mimeType;
+        screenshotAvail = 1;
+      }
+
       const now = new Date().toISOString();
       const price = Math.round(Number(order.price_charged_inr || 0) * 100) / 100;
       const shouldRefund =
@@ -1849,7 +1911,9 @@ function createOrderService(db, config, primeApi, walletService = null, payflow 
         .prepare(
           `UPDATE orders
            SET order_status = ?, payment_status = ?, user_refunded = ?, primeapi_served_by = 'MANUAL',
-               primeapi_remark = ?, primeapi_message = ?, processed_at = ?, updated_at = ?
+               primeapi_remark = ?, primeapi_message = ?,
+               screenshot_path = ?, screenshot_mime = ?, screenshot_available = ?,
+               processed_at = ?, updated_at = ?
            WHERE id = ? AND order_status IN ('PENDING', 'PROCESSING', 'SUBMISSION_FAILED', 'PAYMENT_SUBMITTED')`
         )
         .run(
@@ -1858,6 +1922,9 @@ function createOrderService(db, config, primeApi, walletService = null, payflow 
           shouldRefund ? 1 : order.user_refunded,
           cleanReason,
           shouldRefund ? `${cleanReason} — ₹${price.toFixed(2)} refunded to your wallet.` : cleanReason,
+          screenshotFilename,
+          screenshotMime,
+          screenshotAvail,
           now,
           now,
           order.id

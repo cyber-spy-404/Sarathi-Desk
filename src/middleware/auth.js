@@ -115,7 +115,7 @@ function createAuthMiddleware(db, config) {
     const row = prepareCached(
       db,
       `SELECT s.id AS session_id, s.csrf_token, s.login_method, s.last_seen_at, s.expires_at,
-              u.id, u.name, u.email, u.phone, u.role, u.wallet_balance_inr, u.is_active, u.created_at
+              u.id, u.name, u.email, u.phone, u.state, u.city, u.role, u.wallet_balance_inr, u.is_active, u.created_at
        FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ? LIMIT 1`
     ).get(sha256Hex(token));
@@ -138,6 +138,8 @@ function createAuthMiddleware(db, config) {
       name: row.name,
       email: row.email,
       phone: row.phone,
+      state: row.state || null,
+      city: row.city || null,
       role: row.role,
       wallet_balance_inr: Math.round(Number(row.wallet_balance_inr || 0) * 100) / 100,
       created_at: row.created_at,

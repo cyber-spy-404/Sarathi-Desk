@@ -4,51 +4,42 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SarathiDesk — LL Exam Pass Portal</title>
-  <meta name="description" content="Submit Learner Licence exam orders at ₹100 with dynamic UPI QR payments, rotating single-use QR login, live status tracking, and verified proof downloads." />
-  <meta property="og:title" content="SarathiDesk — LL Exam Pass Portal" />
-  <meta property="og:description" content="Fast, verified Learner Licence exam order desk with secured QR login and instant status tracking." />
+  <meta name="description" content="A single, trusted platform connecting you to essential digital services. Manage applications, expand your offerings, and unlock new earning opportunities with ease." />
+  <meta property="og:title" content="All-in-One Digital Service &amp; Earning Portal" />
+  <meta property="og:description" content="A single, trusted platform connecting you to essential digital services. Manage applications, expand your offerings, and unlock new earning opportunities with ease." />
   <meta property="og:type" content="website" />
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="icon" type="image/png" href="/favicon.png" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="theme-color" content="#1372da" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Amar Sarathi" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Ubuntu:ital,wght@0,300;0,400;0,500;0,700;1,300;1,400;1,500;1,700&display=swap" rel="stylesheet" />
-  <script src="/js/theme.js"></script>
-  <link rel="stylesheet" href="/css/tokens.css" />
-  <link rel="stylesheet" href="/css/motion.css" />
-  <link rel="stylesheet" href="/css/components.css" />
+  <script src="/js/theme.js?v=20261227a"></script>
+  <link rel="stylesheet" href="/css/tokens.css?v=20261227a" />
+  <link rel="stylesheet" href="/css/motion.css?v=20261227a" />
+  <link rel="stylesheet" href="/css/components.css?v=20261227r" />
 </head>
 <body>
   <header class="site-header">
     <div class="container header-inner">
       <div class="header-left">
-        <button id="navDrawerToggle" type="button" class="icon-btn hamburger-btn" data-nav-drawer-trigger aria-label="Open all services menu" title="All Services Menu">
+        <button id="navDrawerToggle" type="button" class="icon-btn hamburger-btn" data-nav-drawer-trigger aria-label="Open all services menu" title="All Services Menu" hidden>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M3 6h18M3 12h18M3 18h18"></path>
           </svg>
         </button>
         <a class="brand" href="/">
-          <img class="brand-mark" src="/favicon.svg" alt="" width="34" height="34" />
-          <span>
-            <span class="brand-title">SarathiDesk</span>
-            <span class="brand-sub">LL Exam Order Portal</span>
-          </span>
+          <img class="brand-mark" src="/logo.png" alt="Amar Sarathi" width="38" height="38" />
+          <span class="brand-title">SarathiDesk</span>
         </a>
       </div>
-      <nav id="desktopNavbar" class="desktop-nav" aria-label="Quick navigation" hidden>
-        <button type="button" class="desktop-nav-btn" data-dnav="home" aria-current="page">Home</button>
-        <button type="button" class="desktop-nav-btn" data-services-menu-trigger>Services ▾</button>
-        <button type="button" class="desktop-nav-btn" data-dnav="new">LL Order</button>
-        <button type="button" class="desktop-nav-btn" data-dnav="orders">
-          Orders <span id="navOrdersCount" class="nav-count" hidden>0</span>
-        </button>
-        <button type="button" class="desktop-nav-btn" data-dnav="wallet">Wallet</button>
-        <button type="button" class="desktop-nav-btn" data-dnav="security">Security</button>
-      </nav>
       <div class="header-actions">
-        <span id="modeBadge" class="badge badge-info" hidden>
-          <span class="badge-dot" aria-hidden="true"></span>
-          <span id="modeBadgeText">Sandbox</span>
-        </span>
+        <button id="headerServicesBtn" type="button" class="btn btn-secondary btn-sm header-services-btn" data-services-menu-trigger aria-haspopup="true" aria-expanded="false" hidden>Services ▾</button>
         <div id="headerWalletPill" class="wallet-pill" hidden>
           <span id="headerWalletBalance" aria-label="Wallet balance">₹0.00</span>
           <button id="headerAddMoneyBtn" type="button" class="wallet-pill-add" aria-label="Add money to wallet" title="Add money (min ₹500)">+</button>
@@ -77,57 +68,31 @@
       </div>
     </section>
 
-    <!-- Unauthenticated Entry + Auth Card -->
+    <!-- Unauthenticated Entry: Hero banner + Sign In & Register only -->
     <section id="authSection" class="auth-shell" hidden>
-      <div data-animate="fade-up">
-        <div class="portal-hero" style="padding-bottom:28px;">
-          <div style="position:relative;z-index:1;">
-            <span class="hero-eyebrow">Verified Learner Licence Service</span>
-            <h1 class="hero-title">Submit your LL Exam order in minutes with verified QR payments.</h1>
-            <p class="hero-lead">
-              Place an order with your SMS application details, pay securely via dynamic UPI QR,
-              and track completion status and proof screenshots in real time.
-            </p>
-          </div>
+      <div class="portal-hero auth-hero" data-animate="fade-up">
+        <div style="position:relative;z-index:1;">
+          <h1 class="hero-title">All-in-One Digital Service &amp; Earning Portal</h1>
+          <p class="hero-lead">
+            A single, trusted platform connecting you to essential digital services. Manage applications,
+            expand your offerings, and unlock new earning opportunities with ease.
+          </p>
+          <p class="auth-proudly">
+            <span>Proudly Indian</span>
+            <svg class="india-flag" width="20" height="14" viewBox="0 0 30 20" role="img" aria-label="Indian flag">
+              <rect width="30" height="6.67" y="0" fill="#FF9933"></rect>
+              <rect width="30" height="6.67" y="6.67" fill="#FFFFFF"></rect>
+              <rect width="30" height="6.66" y="13.34" fill="#138808"></rect>
+              <circle cx="15" cy="10" r="2.3" fill="none" stroke="#000080" stroke-width="0.7"></circle>
+              <circle cx="15" cy="10" r="0.6" fill="#000080"></circle>
+            </svg>
+          </p>
         </div>
-
-        <div class="price-callout">
-          <div>
-            <div class="field-label">Standard LL Exam Pass Fee</div>
-            <div class="field-hint">Flat price per application • auto-refunded if rejected upstream</div>
-          </div>
-          <div id="heroPriceAmount" class="price-amount">₹100.00</div>
-        </div>
-
-        <ol class="step-list" data-animate="fade-up" data-stagger>
-          <li class="step-item tile-lavender">
-            <span class="step-num">1</span>
-            <div>
-              <div class="step-title">Sign in with password or rotating QR code</div>
-              <div class="step-text">Approve new desktop logins from an already authenticated phone using a 4-digit verification code.</div>
-            </div>
-          </li>
-          <li class="step-item tile-mint">
-            <span class="step-num">2</span>
-            <div>
-              <div class="step-title">Add money to Wallet (min ₹500) via UPI QR</div>
-              <div class="step-text">Every order deducts automatically from your wallet balance. Duplicate UTRs are blocked across the entire platform.</div>
-            </div>
-          </li>
-          <li class="step-item tile-sky">
-            <span class="step-num">3</span>
-            <div>
-              <div class="step-title">Automatic status tracking &amp; proof download</div>
-              <div class="step-text">Once verified, orders dispatch securely server-side and proof screenshots appear once completed.</div>
-            </div>
-          </li>
-        </ol>
       </div>
 
-      <div class="card card-accent-top" data-animate="fade-up">
+      <div class="card card-accent-top auth-card" data-animate="fade-up">
         <div class="tabs" role="tablist" aria-label="Authentication methods" style="width:100%;justify-content:space-between;margin-bottom:20px;">
           <button type="button" class="tab-btn" role="tab" id="tabLogin" aria-selected="true" aria-controls="panelLogin" style="flex:1;justify-content:center;">Sign In</button>
-          <button type="button" class="tab-btn" role="tab" id="tabQrLogin" aria-selected="false" aria-controls="panelQrLogin" style="flex:1;justify-content:center;">QR Login</button>
           <button type="button" class="tab-btn" role="tab" id="tabRegister" aria-selected="false" aria-controls="panelRegister" style="flex:1;justify-content:center;">Register</button>
         </div>
 
@@ -136,7 +101,7 @@
           <div id="loginBanner" class="banner banner-danger" role="alert" hidden></div>
           <div class="field">
             <label class="field-label" for="loginIdentifier">Email or Mobile Number</label>
-            <input id="loginIdentifier" class="input" type="text" autocomplete="username" placeholder="you@example.com or 9876543210" required />
+            <input id="loginIdentifier" class="input" type="text" autocomplete="username" maxlength="160" placeholder="you@example.com or 9876543210" required />
             <span id="loginIdentifierError" class="field-error" hidden></span>
           </div>
           <div class="field">
@@ -144,82 +109,78 @@
               <label class="field-label" for="loginPassword">Password</label>
               <button id="forgotPasswordBtn" type="button" class="section-link" style="font-size:12px;padding:0 4px;">Forgot password?</button>
             </div>
-            <input id="loginPassword" class="input" type="password" autocomplete="current-password" placeholder="Enter your password" required />
+            <input id="loginPassword" class="input" type="password" autocomplete="current-password" maxlength="128" placeholder="Enter your password" required />
             <span id="loginPasswordError" class="field-error" hidden></span>
           </div>
           <button id="loginSubmitBtn" type="submit" class="btn btn-primary btn-lg btn-block">Sign In</button>
         </form>
-
-        <!-- Secured Rotating QR Login -->
-        <div id="panelQrLogin" role="tabpanel" aria-labelledby="tabQrLogin" class="qr-panel" hidden>
-          <p class="field-hint">
-            Scan with a phone already signed into SarathiDesk, confirm the 4-digit verification code matches, and tap <strong>Approve</strong>.
-          </p>
-          <div id="qrLoginStatusBanner" class="banner banner-info" style="width:100%;text-align:left;" aria-live="polite">
-            Generating secured one-time QR challenge…
-          </div>
-          <div class="qr-frame-outer">
-            <div class="qr-frame-inner">
-              <img id="qrLoginImg" width="212" height="212" alt="One-time rotating QR code for secure login" hidden />
-              <div id="qrLoginSkeleton" class="skeleton" style="width:100%;height:100%;"></div>
-            </div>
-          </div>
-          <div>
-            <div class="field-hint" style="margin-bottom:4px;">Verification code (check on phone)</div>
-            <div id="qrMatchCode" class="qr-match-code">----</div>
-          </div>
-          <div class="progress-track" aria-hidden="true">
-            <div id="qrProgressFill" class="progress-fill"></div>
-          </div>
-          <div id="qrCountdownLabel" class="field-hint mono">Preparing…</div>
-          <div class="row" style="justify-content:center;width:100%;">
-            <button id="qrRefreshBtn" type="button" class="btn btn-secondary btn-sm">Refresh QR</button>
-            <a id="qrOpenLink" class="btn btn-ghost btn-sm" href="#" target="_blank" rel="noopener noreferrer" hidden>Open approval link</a>
-          </div>
-        </div>
 
         <!-- Register -->
         <form id="panelRegister" role="tabpanel" aria-labelledby="tabRegister" class="stack" hidden novalidate>
           <div id="registerBanner" class="banner banner-danger" role="alert" hidden></div>
           <div class="field">
             <label class="field-label" for="regName">Full Name</label>
-            <input id="regName" class="input" type="text" autocomplete="name" placeholder="e.g. Aarav Sharma" required />
+            <input id="regName" class="input" type="text" autocomplete="name" minlength="2" maxlength="80" placeholder="e.g. Aarav Sharma" required />
             <span id="regNameError" class="field-error" hidden></span>
           </div>
           <div class="form-grid form-grid-2">
             <div class="field">
               <label class="field-label" for="regEmail">Email</label>
-              <input id="regEmail" class="input" type="email" autocomplete="email" placeholder="you@example.com" required />
+              <input id="regEmail" class="input" type="email" autocomplete="email" maxlength="160" placeholder="you@example.com" required />
               <span id="regEmailError" class="field-error" hidden></span>
             </div>
             <div class="field">
               <label class="field-label" for="regPhone">Mobile (10 digits)</label>
-              <input id="regPhone" class="input mono" type="tel" autocomplete="tel" maxlength="13" placeholder="9876543210" required />
+              <input id="regPhone" class="input mono" type="tel" autocomplete="tel" minlength="10" maxlength="13" placeholder="9876543210" required />
               <span id="regPhoneError" class="field-error" hidden></span>
             </div>
           </div>
-          <div class="field">
-            <label class="field-label" for="regPassword">Create Password</label>
-            <input id="regPassword" class="input" type="password" autocomplete="new-password" placeholder="Minimum 8 characters" required />
-            <span id="regPasswordError" class="field-error" hidden></span>
+          <div class="form-grid form-grid-2">
+            <div class="field">
+              <label class="field-label" for="regState">State / UT</label>
+              <select id="regState" class="select" required>
+                <option value="">Select state…</option>
+              </select>
+              <span id="regStateError" class="field-error" hidden></span>
+            </div>
+            <div class="field">
+              <label class="field-label" for="regCity">City</label>
+              <input id="regCity" class="input" type="text" autocomplete="address-level2" minlength="2" maxlength="80" placeholder="e.g. Kolkata" required />
+              <span id="regCityError" class="field-error" hidden></span>
+            </div>
+          </div>
+          <div class="form-grid form-grid-2">
+            <div class="field">
+              <label class="field-label" for="regPassword">Create Password</label>
+              <input id="regPassword" class="input" type="password" autocomplete="new-password" minlength="8" maxlength="128" placeholder="8–128 characters" required />
+              <span id="regPasswordError" class="field-error" hidden></span>
+            </div>
+            <div class="field">
+              <label class="field-label" for="regConfirmPassword">Confirm Password</label>
+              <input id="regConfirmPassword" class="input" type="password" autocomplete="new-password" minlength="8" maxlength="128" placeholder="Re-enter password" required />
+              <span id="regConfirmPasswordError" class="field-error" hidden></span>
+            </div>
           </div>
           <button id="registerSubmitBtn" type="submit" class="btn btn-primary btn-lg btn-block">Create Account</button>
         </form>
       </div>
-    </section>
 
-    <!-- Public Hot Services Preview (only 6 Hot Services; all 22 categories live in navbar menu & /services) -->
-    <section id="publicCatalogSection" class="stack" data-animate="fade-up" hidden>
-      <section aria-label="Hot Services">
-        <div class="section-head">
-          <div>
-            <h2 class="section-title">Hot Services</h2>
-            <p class="card-desc" style="margin-top:2px;">Most requested — open the menu (≡) for all 22 categories &amp; 85 sub-services</p>
-          </div>
-          <a class="section-link" href="/services">All Services →</a>
-        </div>
-        <div id="publicFeaturedServicesGrid" class="featured-grid hot-services-grid"></div>
-      </section>
+      <ul class="auth-trust" aria-label="Platform highlights" data-animate="fade-up">
+        <li class="auth-trust-item">
+          <svg class="auth-trust-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <path d="M9 12l2 2 4-4"></path>
+          </svg>
+          <span>Trusted Platform</span>
+        </li>
+        <li class="auth-trust-item">
+          <svg class="auth-trust-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 18v-6a9 9 0 0 1 18 0v6"></path>
+            <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path>
+          </svg>
+          <span>24×7 Support</span>
+        </li>
+      </ul>
     </section>
 
     <!-- Authenticated User Workspace -->
@@ -258,7 +219,7 @@
               <circle cx="11" cy="11" r="8"></circle>
               <path d="M21 21l-4.35-4.35"></path>
             </svg>
-            <input id="heroSearchInput" class="hero-search-input" type="search" placeholder="Search 85 services, categories, or order codes…" aria-label="Quick search services and orders" autocomplete="off" />
+            <input id="heroSearchInput" class="hero-search-input" type="search" placeholder="Search 86 services, categories, or order codes…" aria-label="Quick search services and orders" autocomplete="off" />
           </div>
           <div id="heroSearchResults" class="hero-search-results" role="listbox" aria-label="Matching services" hidden></div>
         </div>
@@ -333,21 +294,17 @@
       </section>
 
       <!-- Recent Activity Feed Card (echoes Upcoming Events card from reference) -->
-      <section aria-label="Recent Orders">
+      <section id="recentOrdersSection" aria-label="Recent Orders">
         <div class="section-head">
           <h2 class="section-title">Recent Orders</h2>
-          <button id="recentViewAllTop" type="button" class="section-link">View All</button>
         </div>
         <div id="recentOrdersFeed" class="feed-card"></div>
       </section>
 
-      <!-- Workspace Tabs -->
-      <div class="tabs" role="tablist" aria-label="Portal sections">
-        <button type="button" class="tab-btn" role="tab" id="dashTabOrders" aria-selected="true" aria-controls="dashPanelOrders">
+      <!-- Workspace Tabs (hidden on Home; revealed when opening Orders, Wallet, LL Order, History, Resets, or Security) -->
+      <div id="dashTabsBar" class="tabs" role="tablist" aria-label="Portal sections" hidden>
+        <button type="button" class="tab-btn" role="tab" id="dashTabOrders" aria-selected="false" aria-controls="dashPanelOrders">
           My Orders <span id="ordersTabCount" class="tab-count">0</span>
-        </button>
-        <button type="button" class="tab-btn" role="tab" id="dashTabNew" aria-selected="false" aria-controls="dashPanelNew">
-          New LL Exam Order
         </button>
         <button type="button" class="tab-btn" role="tab" id="dashTabWallet" aria-selected="false" aria-controls="dashPanelWallet">
           Wallet / Add Money
@@ -364,12 +321,8 @@
       </div>
 
       <!-- Tab: My Orders -->
-      <div id="dashPanelOrders" role="tabpanel" aria-labelledby="dashTabOrders" class="card">
-        <div class="card-header">
-          <div>
-            <h2 class="card-title">My LL Exam Orders</h2>
-            <p class="card-desc">Status is checked automatically every 3 minutes while active. Proof screenshots remain available for 7 days after completion.</p>
-          </div>
+      <div id="dashPanelOrders" role="tabpanel" aria-labelledby="dashTabOrders" class="card" hidden>
+        <div class="card-header" style="justify-content:flex-end;">
           <button id="reloadOrdersBtn" type="button" class="btn btn-secondary btn-sm">Reload List</button>
         </div>
         <div id="ordersFilterBar" class="status-filter-bar" role="group" aria-label="Filter LL Exam orders by status">
@@ -399,8 +352,8 @@
         <div id="ordersTableContainer"></div>
       </div>
 
-      <!-- Tab: New LL Exam Order -->
-      <div id="dashPanelNew" role="tabpanel" aria-labelledby="dashTabNew" class="card" hidden>
+      <!-- New LL Exam Order Panel (opened via LL Exam Pass card / + New LL Order) -->
+      <div id="dashPanelNew" role="tabpanel" aria-label="New LL Exam Order" class="card" hidden>
         <div class="card-header">
           <div>
             <h2 class="card-title">New LL Exam Pass Order</h2>
@@ -414,6 +367,28 @@
 
         <form id="newOrderForm" class="stack" novalidate>
           <div id="newOrderBanner" class="banner banner-danger" role="alert" hidden></div>
+
+          <div class="field">
+            <span class="field-label" id="llModeGroupLabel">LL Exam Category *</span>
+            <div class="choice-grid" role="radiogroup" aria-labelledby="llModeGroupLabel">
+              <label id="llModeCardManual" class="choice-card" for="llModeManual">
+                <input id="llModeManual" type="radio" name="llExamMode" value="manual" />
+                <span class="choice-card-text">
+                  <span class="choice-card-title">Manual Exam</span>
+                  <span class="choice-card-sub">Completed manually by our team with proof screenshot · <strong id="llModeManualPrice" class="mono">₹100.00</strong></span>
+                </span>
+                <span class="choice-radio-dot" aria-hidden="true"></span>
+              </label>
+              <label id="llModeCardApi" class="choice-card is-selected" for="llModeApi">
+                <input id="llModeApi" type="radio" name="llExamMode" value="api" checked />
+                <span class="choice-card-text">
+                  <span class="choice-card-title">Automatic (API Exam)</span>
+                  <span class="choice-card-sub">Instant automated submission with live tracking · <strong id="llModeApiPrice" class="mono">₹100.00</strong></span>
+                </span>
+                <span class="choice-radio-dot" aria-hidden="true"></span>
+              </label>
+            </div>
+          </div>
 
           <div class="form-grid form-grid-2">
             <div class="field">
@@ -474,7 +449,7 @@
 
           <div class="row-between">
             <span class="field-hint">Deducted from Wallet balance: <strong id="formFeeSummary" class="mono">₹100.00</strong></span>
-            <button id="newOrderSubmitBtn" type="submit" class="btn btn-primary btn-lg">Pay ₹100.00 from Wallet &amp; Submit</button>
+            <button id="newOrderSubmitBtn" type="submit" class="btn btn-primary btn-lg">Pay ₹100.00 &amp; Submit</button>
           </div>
         </form>
       </div>
@@ -568,12 +543,6 @@
 
       <!-- Tab: Password Resets -->
       <div id="dashPanelResets" role="tabpanel" aria-labelledby="dashTabResets" class="card" hidden>
-        <div class="card-header">
-          <div>
-            <h2 class="card-title">LL Password Reset Requests</h2>
-            <p class="card-desc">Resends the LL test password SMS to the applicant's registered mobile number (allowed once per application per day IST while order is PENDING or PROCESSING).</p>
-          </div>
-        </div>
         <div id="resetsTableContainer"></div>
       </div>
 
@@ -600,15 +569,32 @@
           <div id="sessionsTableContainer"></div>
         </div>
       </div>
+
+      <!-- Support & Contact -->
+      <section id="supportContactSection" class="support-section" aria-label="Support and Contact">
+        <div class="section-head" style="margin-bottom:0;">
+          <div>
+            <h2 class="section-title">Support &amp; Contact</h2>
+            <p class="card-desc" style="margin-top:2px;">Need help with an order, payment, or service? Reach our desk directly.</p>
+          </div>
+        </div>
+        <div class="support-grid">
+          <a class="support-link" href="/support/whatsapp" target="_blank" rel="noopener noreferrer" aria-label="Chat with support on WhatsApp">
+            <span class="support-icon is-whatsapp" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path>
+              </svg>
+            </span>
+            <span class="support-meta">
+              <span class="support-title">WhatsApp Support</span>
+              <span class="support-value">Chat directly with our support desk</span>
+            </span>
+            <span class="support-cta is-whatsapp">Chat →</span>
+          </a>
+        </div>
+      </section>
     </section>
   </main>
-
-  <footer class="site-footer">
-    <div class="container row-between">
-      <span>SarathiDesk — Secured LL Exam Order Portal</span>
-      <span class="mono">All API credentials stay strictly server-side</span>
-    </div>
-  </footer>
 
   <!-- Mobile Bottom Navigation Bar (echoes reference portal nav) -->
   <nav id="mobileBottomNav" class="bottom-nav" aria-label="Mobile navigation" hidden>
@@ -641,12 +627,13 @@
     </button>
   </nav>
 
-  <script src="/js/guard.js"></script>
-  <script src="/js/motion.js"></script>
-  <script src="/js/api.js"></script>
-  <script src="/js/ui.js"></script>
-  <script src="/js/services-nav.js"></script>
-  <script src="/js/catalog.js"></script>
-  <script src="/js/app.js"></script>
+  <script src="/js/guard.js?v=20261227g"></script>
+  <script src="/js/motion.js?v=20261227b"></script>
+  <script src="/js/api.js?v=20261227a"></script>
+  <script src="/js/ui.js?v=20261227b"></script>
+  <script src="/js/services-nav.js?v=20261227d"></script>
+  <script src="/js/catalog.js?v=20261227g"></script>
+  <script src="/js/app.js?v=20261227m"></script>
+  <script src="/js/pwa.js?v=20261227e"></script>
 </body>
 </html>

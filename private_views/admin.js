@@ -9,6 +9,7 @@
     primeapiTopupUrl: 'https://primeapi.site/public/client/add_money',
     orders: [],
     manualQueue: [],
+    manualLlOrders: [],
     topups: [],
     resets: [],
   };
@@ -256,22 +257,320 @@
     }
   }
 
+  const LL_COMPLETE_PRESETS = Object.freeze([
+    { value: 'passed', label: 'Passed', tone: 'success', message: 'Passed — LL Exam completed manually. Please check your Sarathi portal for status.' },
+    { value: 'wrong_app_dob', label: 'Wrong App No or DOB', tone: 'danger', message: 'Application Number or Date of Birth did not match Sarathi records.' },
+    { value: 'wrong_password', label: 'Wrong Password', tone: 'danger', message: 'Submitted LL test SMS password was incorrect or expired.' },
+    { value: 'not_scheduled', label: 'Not Scheduled', tone: 'warn', message: 'LL Exam slot is not scheduled or not active yet on Sarathi Parivahan.' },
+    { value: 'photo_mismatch', label: 'Face / Photo Mismatch', tone: 'warn', message: 'Live face verification / photo check failed. Please submit a clearer photo.' },
+    { value: 'custom', label: 'Other (Custom Remark)', tone: 'info', message: '' },
+  ]);
+
+  const LL_REJECT_PRESETS = Object.freeze([
+    { value: 'wrong_app_dob', label: 'Wrong App No or DOB', tone: 'danger', message: 'Wrong Application Number or Date of Birth submitted. Amount refunded to wallet.' },
+    { value: 'wrong_password', label: 'Wrong Password', tone: 'danger', message: 'Wrong LL test password from SMS. Please verify and resubmit.' },
+    { value: 'not_scheduled', label: 'Not Scheduled', tone: 'warn', message: 'LL Exam is not scheduled / test link not active yet.' },
+    { value: 'photo_mismatch', label: 'Face / Photo Mismatch', tone: 'warn', message: 'Face check failed — applicant photo did not match.' },
+    { value: 'absent', label: 'Applicant Absent / Incomplete', tone: 'warn', message: 'Applicant did not complete the required verification steps.' },
+    { value: 'custom', label: 'Other (Custom Remark)', tone: 'danger', message: '' },
+  ]);
+
+  function drawRoundedRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  function wrapCanvasText(ctx, text, maxWidth, maxLines = 4) {
+    const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return ['—'];
+    const lines = [];
+    let current = words[0];
+    for (let i = 1; i < words.length; i += 1) {
+      const candidate = `${current} ${words[i]}`;
+      if (ctx.measureText(candidate).width <= maxWidth) {
+        current = candidate;
+      } else {
+        lines.push(current);
+        current = words[i];
+        if (lines.length === maxLines - 1) break;
+      }
+    }
+    const usedCount = lines.reduce((sum, l) => sum + l.split(/\s+/).length, 0);
+    if (usedCount < words.length) {
+      const rest = words.slice(usedCount).join(' ');
+      lines.push(ctx.measureText(rest).width > maxWidth ? `${rest.slice(0, 72)}…` : rest);
+    }
+    return lines.slice(0, maxLines);
+  }
+
+  /**
+   * Generates a crisp 1600×900 SarathiDesk-branded portal order status card PNG.
+   * Deliberately distinct from official government/Parivahan screenshots (no fake scores or licence-generated claims).
+   */
+  function generateStatusCardDataUri({ presetLabel, tone, orderCode, applicantName, applicationId, remark }) {
+    const W = 1600;
+    const H = 900;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+
+    const PALETTES = {
+      success: { bg: '#ecfdf5', border: '#6ee7b7', text: '#047857', accent: '#10b981' },
+      danger: { bg: '#fef2f2', border: '#fca5a5', text: '#b91c1c', accent: '#dc2626' },
+      warn: { bg: '#fffbeb', border: '#fcd34d', text: '#b45309', accent: '#d97706' },
+      info: { bg: '#eff6ff', border: '#93c5fd', text: '#1d4ed8', accent: '#1372da' },
+    };
+    const pal = PALETTES[tone] || PALETTES.info;
+
+    // Glacier-blue soft background
+    const bgGrad = ctx.createLinearGradient(0, 0, W, H);
+    bgGrad.addColorStop(0, '#eef5fc');
+    bgGrad.addColorStop(1, '#dceafa');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Main frosted card
+    ctx.save();
+    ctx.shadowColor = 'rgba(13, 62, 124, 0.14)';
+    ctx.shadowBlur = 40;
+    ctx.shadowOffsetY = 18;
+    drawRoundedRect(ctx, 72, 60, W - 144, H - 120, 32);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.restore();
+    drawRoundedRect(ctx, 72, 60, W - 144, H - 120, 32);
+    ctx.strokeStyle = 'rgba(19, 114, 218, 0.18)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Top accent bar (clipped cleanly to card rounded corners)
+    ctx.save();
+    drawRoundedRect(ctx, 72, 60, W - 144, H - 120, 32);
+    ctx.clip();
+    ctx.fillStyle = pal.accent;
+    ctx.fillRect(72, 60, W - 144, 14);
+    ctx.restore();
+
+    // Header row: SarathiDesk brand mark + right pill
+    ctx.fillStyle = '#1372da';
+    drawRoundedRect(ctx, 126, 116, 52, 52, 14);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 26px Ubuntu, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('SD', 152, 143);
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#0f2544';
+    ctx.font = 'bold 34px Ubuntu, system-ui, sans-serif';
+    ctx.fillText('SarathiDesk', 196, 140);
+    ctx.fillStyle = '#476582';
+    ctx.font = '500 20px Ubuntu, system-ui, sans-serif';
+    ctx.fillText('LL Exam Order Status Update', 196, 168);
+
+    // Header right status tag
+    const pillLabel = String(presetLabel || 'STATUS UPDATE').toUpperCase();
+    ctx.font = 'bold 22px Ubuntu, system-ui, sans-serif';
+    const pillW = Math.min(540, Math.max(220, ctx.measureText(pillLabel).width + 64));
+    const pillX = W - 126 - pillW;
+    drawRoundedRect(ctx, pillX, 114, pillW, 56, 28);
+    ctx.fillStyle = pal.bg;
+    ctx.fill();
+    ctx.strokeStyle = pal.border;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.fillStyle = pal.text;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(pillLabel, pillX + pillW / 2, 143);
+
+    // Divider
+    ctx.beginPath();
+    ctx.moveTo(126, 206);
+    ctx.lineTo(W - 126, 206);
+    ctx.strokeStyle = 'rgba(15, 37, 68, 0.1)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Detail grid (Order Code, Applicant Name, Application Number)
+    const drawDetailBox = (x, y, w, label, value, mono = false) => {
+      drawRoundedRect(ctx, x, y, w, 134, 18);
+      ctx.fillStyle = '#f6faff';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(19, 114, 218, 0.14)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = '#536f8c';
+      ctx.font = '600 18px Ubuntu, system-ui, sans-serif';
+      ctx.fillText(label.toUpperCase(), x + 26, y + 40);
+
+      ctx.fillStyle = '#0f2544';
+      ctx.font = mono
+        ? 'bold 34px "JetBrains Mono", Consolas, monospace'
+        : 'bold 34px Ubuntu, system-ui, sans-serif';
+      const display = String(value || '—').trim().slice(0, 34) || '—';
+      ctx.fillText(display, x + 26, y + 96);
+    };
+
+    const innerW = W - 252;
+    const colGap = 28;
+    const halfW = (innerW - colGap) / 2;
+    drawDetailBox(126, 240, halfW, 'Applicant Name', applicantName || '—', false);
+    drawDetailBox(126 + halfW + colGap, 240, halfW, 'Application Number', applicationId || '—', true);
+
+    // Remark Panel
+    drawRoundedRect(ctx, 126, 408, innerW, 290, 22);
+    ctx.fillStyle = pal.bg;
+    ctx.fill();
+    ctx.strokeStyle = pal.border;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = pal.text;
+    ctx.font = 'bold 20px Ubuntu, system-ui, sans-serif';
+    ctx.fillText('REMARK / STATUS NOTE', 162, 462);
+
+    ctx.fillStyle = '#0f2544';
+    ctx.font = '500 32px Ubuntu, system-ui, sans-serif';
+    const lines = wrapCanvasText(ctx, remark || presetLabel, innerW - 72, 4);
+    lines.forEach((line, idx) => {
+      ctx.fillText(line, 162, 524 + idx * 44);
+    });
+
+    // Footer metadata + transparent disclaimer
+    const istStr = formatIst(new Date().toISOString());
+    ctx.fillStyle = '#476582';
+    ctx.font = '600 19px "JetBrains Mono", Consolas, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(`Order: ${orderCode}   •   Updated: ${istStr}`, 126, 756);
+
+    ctx.fillStyle = '#64748b';
+    ctx.font = '500 17px Ubuntu, system-ui, sans-serif';
+    ctx.fillText(
+      'SarathiDesk Portal Status Summary — Internal remark card only. Not a government-issued certificate or official Parivahan screenshot.',
+      126,
+      798
+    );
+
+    return canvas.toDataURL('image/png');
+  }
+
+  function buildLlStatusCardControls({ order, presets, defaultPreset, remarkInput }) {
+    const presetSelect = el(
+      'select',
+      { class: 'select', 'aria-label': 'Status or common issue preset' },
+      ...presets.map((p) => el('option', { value: p.value, text: p.label }))
+    );
+    presetSelect.value = defaultPreset;
+
+    const nameInput = el('input', {
+      type: 'text',
+      class: 'input',
+      maxlength: '60',
+      placeholder: 'Enter applicant name',
+      value: order.user_name || '',
+      'aria-label': 'Applicant name for status card',
+    });
+    const appNoInput = el('input', {
+      type: 'text',
+      class: 'input mono',
+      maxlength: '20',
+      placeholder: 'Application number',
+      value: order.application_id || '',
+      'aria-label': 'Application number for status card',
+    });
+
+    const getPreset = () => presets.find((p) => p.value === presetSelect.value) || presets[0];
+
+    presetSelect.addEventListener('change', () => {
+      const p = getPreset();
+      if (p.message) remarkInput.value = p.message;
+    });
+
+    return {
+      presetSelect,
+      nameInput,
+      appNoInput,
+      getPreset,
+      fieldsGrid: el(
+        'div',
+        { class: 'stack', style: 'gap:10px;' },
+        el('div', { class: 'field' }, el('label', { class: 'field-label', text: 'Status / Common Issue Preset' }), presetSelect),
+        el(
+          'div',
+          { class: 'form-grid form-grid-2', style: 'gap:10px;' },
+          el('div', { class: 'field' }, el('label', { class: 'field-label', text: 'Applicant Name (editable)' }), nameInput),
+          el('div', { class: 'field' }, el('label', { class: 'field-label', text: 'Application Number (editable)' }), appNoInput)
+        )
+      ),
+    };
+  }
+
   function openManualCompleteLlModal(order) {
     const msgInput = el('textarea', {
       class: 'textarea',
       maxlength: '500',
-      placeholder: 'e.g. LL Exam passed manually — completion screenshot attached.',
-      text: 'Completed manually — exam passed!',
+      placeholder: 'Select a preset above or enter a custom remark…',
+      text: LL_COMPLETE_PRESETS[0].message,
+    });
+    const cardCtrl = buildLlStatusCardControls({
+      order,
+      presets: LL_COMPLETE_PRESETS,
+      defaultPreset: 'passed',
+      remarkInput: msgInput,
     });
     const fileInput = el('input', {
       type: 'file',
       accept: 'image/jpeg,image/png',
-      'aria-label': 'Upload completion screenshot (JPG or PNG)',
+      'aria-label': 'Upload real screenshot (JPG or PNG)',
     });
-    const preview = el('img', { class: 'proof-img', style: 'max-height:220px;object-fit:contain;', hidden: true, alt: 'Screenshot preview' });
-    const fileMeta = el('span', { class: 'field-hint', text: 'Optional: upload a JPG or PNG completion screenshot (max 5 MB).' });
+    const preview = el('img', { class: 'proof-img', style: 'max-height:220px;object-fit:contain;', hidden: true, alt: 'Attachment preview' });
+    const fileMeta = el('span', { class: 'field-hint', text: 'Upload an actual exam screenshot (JPG/PNG, max 5 MB) or generate a SarathiDesk status card PNG below.' });
+    const downloadCardLink = el('a', { class: 'btn btn-secondary btn-sm', download: `${order.order_code}-status-card.png`, text: 'Download PNG', hidden: true });
     const errBanner = el('div', { class: 'banner banner-danger', role: 'alert', hidden: true });
     let screenshotUri = null;
+
+    const genBtn = el('button', {
+      type: 'button',
+      class: 'btn btn-secondary btn-sm',
+      text: 'Generate SarathiDesk Status Card',
+      onClick: () => {
+        errBanner.hidden = true;
+        const p = cardCtrl.getPreset();
+        const dataUri = generateStatusCardDataUri({
+          presetLabel: p.value === 'custom' ? 'STATUS UPDATE' : p.label,
+          tone: p.tone,
+          orderCode: order.order_code,
+          applicantName: cardCtrl.nameInput.value.trim(),
+          applicationId: cardCtrl.appNoInput.value.trim() || order.application_id,
+          remark: msgInput.value.trim() || p.message || p.label,
+        });
+        screenshotUri = dataUri;
+        fileInput.value = '';
+        preview.src = dataUri;
+        preview.hidden = false;
+        downloadCardLink.href = dataUri;
+        downloadCardLink.hidden = false;
+        fileMeta.textContent = `Ready: 1600×900 SarathiDesk status card PNG (${Math.round((dataUri.length * 0.75) / 1024)} KB).`;
+      },
+    });
 
     fileInput.addEventListener('change', (e) => {
       errBanner.hidden = true;
@@ -279,6 +578,7 @@
       if (!f) {
         screenshotUri = null;
         preview.hidden = true;
+        downloadCardLink.hidden = true;
         return;
       }
       if (!['image/jpeg', 'image/png'].includes(f.type) && !/\.(jpe?g|png)$/i.test(f.name)) {
@@ -298,6 +598,7 @@
         screenshotUri = String(reader.result);
         preview.src = screenshotUri;
         preview.hidden = false;
+        downloadCardLink.hidden = true;
         fileMeta.textContent = `Ready: ${f.name} (${Math.max(1, Math.round(f.size / 1024))} KB)`;
       };
       reader.onerror = () => {
@@ -336,8 +637,17 @@
       },
       errBanner,
       el('div', { class: 'banner banner-info', text: `${order.order_code} · App ${order.application_id} · ${order.state}` }),
-      el('div', { class: 'field' }, el('label', { class: 'field-label', text: 'Completion Message' }), msgInput),
-      el('div', { class: 'field' }, el('label', { class: 'field-label', text: 'Completion Screenshot (JPG / PNG)' }), fileInput, fileMeta, preview),
+      cardCtrl.fieldsGrid,
+      el('div', { class: 'field' }, el('label', { class: 'field-label', text: 'Completion Message / Remark' }), msgInput),
+      el(
+        'div',
+        { class: 'field' },
+        el('label', { class: 'field-label', text: 'Real Screenshot Upload or SarathiDesk Status Card (JPG / PNG)' }),
+        el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:center;' }, genBtn, downloadCardLink),
+        fileInput,
+        fileMeta,
+        preview
+      ),
       el(
         'div',
         { class: 'row', style: 'justify-content:flex-end;gap:8px;' },
@@ -356,9 +666,83 @@
     const reasonInput = el('textarea', {
       class: 'textarea',
       maxlength: '300',
-      placeholder: 'Reason for rejecting this LL Exam order…',
+      placeholder: 'Select a common issue above or enter a custom rejection reason…',
+      text: LL_REJECT_PRESETS[0].message,
     });
+    const cardCtrl = buildLlStatusCardControls({
+      order,
+      presets: LL_REJECT_PRESETS,
+      defaultPreset: 'wrong_app_dob',
+      remarkInput: reasonInput,
+    });
+    const fileInput = el('input', {
+      type: 'file',
+      accept: 'image/jpeg,image/png',
+      'aria-label': 'Upload optional issue screenshot (JPG or PNG)',
+    });
+    const preview = el('img', { class: 'proof-img', style: 'max-height:200px;object-fit:contain;', hidden: true, alt: 'Status card preview' });
+    const fileMeta = el('span', { class: 'field-hint', text: 'Optional: generate a branded SarathiDesk remark card PNG or upload a JPG/PNG screenshot.' });
+    const downloadCardLink = el('a', { class: 'btn btn-secondary btn-sm', download: `${order.order_code}-issue-card.png`, text: 'Download PNG', hidden: true });
     const errBanner = el('div', { class: 'banner banner-danger', role: 'alert', hidden: true });
+    let screenshotUri = null;
+
+    const genBtn = el('button', {
+      type: 'button',
+      class: 'btn btn-secondary btn-sm',
+      text: 'Generate SarathiDesk Status Card',
+      onClick: () => {
+        errBanner.hidden = true;
+        const p = cardCtrl.getPreset();
+        const dataUri = generateStatusCardDataUri({
+          presetLabel: p.value === 'custom' ? 'REJECTED' : p.label,
+          tone: p.tone,
+          orderCode: order.order_code,
+          applicantName: cardCtrl.nameInput.value.trim(),
+          applicationId: cardCtrl.appNoInput.value.trim() || order.application_id,
+          remark: reasonInput.value.trim() || p.message || p.label,
+        });
+        screenshotUri = dataUri;
+        fileInput.value = '';
+        preview.src = dataUri;
+        preview.hidden = false;
+        downloadCardLink.href = dataUri;
+        downloadCardLink.hidden = false;
+        fileMeta.textContent = `Ready: 1600×900 SarathiDesk remark card PNG (${Math.round((dataUri.length * 0.75) / 1024)} KB).`;
+      },
+    });
+
+    fileInput.addEventListener('change', (e) => {
+      errBanner.hidden = true;
+      const f = e.target.files?.[0];
+      if (!f) {
+        screenshotUri = null;
+        preview.hidden = true;
+        downloadCardLink.hidden = true;
+        return;
+      }
+      if (!['image/jpeg', 'image/png'].includes(f.type) && !/\.(jpe?g|png)$/i.test(f.name)) {
+        errBanner.textContent = 'Only JPG or PNG screenshot images are allowed.';
+        errBanner.hidden = false;
+        e.target.value = '';
+        return;
+      }
+      if (f.size < 2048 || f.size > 5 * 1024 * 1024) {
+        errBanner.textContent = 'Screenshot must be between 2 KB and 5 MB.';
+        errBanner.hidden = false;
+        e.target.value = '';
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        screenshotUri = String(reader.result);
+        preview.src = screenshotUri;
+        preview.hidden = false;
+        downloadCardLink.hidden = true;
+        fileMeta.textContent = `Ready: ${f.name} (${Math.max(1, Math.round(f.size / 1024))} KB)`;
+      };
+      reader.readAsDataURL(f);
+    });
+
     const submitBtn = el('button', {
       type: 'button',
       class: 'btn btn-danger',
@@ -371,7 +755,10 @@
         try {
           const res = await request(`/api/admin/orders/${order.id}/manual-reject`, {
             method: 'POST',
-            body: { reason: reasonInput.value.trim() || 'Rejected manually by admin.' },
+            body: {
+              reason: reasonInput.value.trim() || 'Rejected manually by admin.',
+              screenshot: screenshotUri || undefined,
+            },
           });
           closeModal();
           const ref = Number(res.data?.refunded_inr || 0);
@@ -393,7 +780,17 @@
       subtitle: `Application ${order.application_id}`,
       bodyNodes: [
         errBanner,
-        el('div', { class: 'field' }, el('label', { class: 'field-label', text: 'Rejection Reason' }), reasonInput),
+        cardCtrl.fieldsGrid,
+        el('div', { class: 'field' }, el('label', { class: 'field-label', text: 'Rejection Reason / Remark' }), reasonInput),
+        el(
+          'div',
+          { class: 'field' },
+          el('label', { class: 'field-label', text: 'Optional Remark Card or Screenshot (JPG / PNG)' }),
+          el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:center;' }, genBtn, downloadCardLink),
+          fileInput,
+          fileMeta,
+          preview
+        ),
       ],
       footerNodes: [
         el('button', { type: 'button', class: 'btn btn-secondary', text: 'Cancel', onClick: () => closeModal() }),
@@ -419,6 +816,7 @@
       renderLlModeControls(cfgRes.data);
       state.orders = ordRes.data.orders || [];
       state.manualQueue = manRes.data.orders || [];
+      state.manualLlOrders = manRes.data.ll_orders || [];
       state.topups = topRes.data.topups || [];
       state.resets = rstRes.data.password_resets || [];
       renderQueue();
@@ -439,9 +837,6 @@
     state.mode = d.primeapi.mode;
     if (d.primeapi.topup_url) state.primeapiTopupUrl = d.primeapi.topup_url;
     const isLive = state.mode === 'live';
-    $('adminModeBadge').hidden = false;
-    $('adminModeBadge').className = `badge ${isLive ? 'badge-success' : 'badge-info'}`;
-    $('adminModeText').textContent = isLive ? 'Live API' : 'Sandbox Mode';
     $('liveMisconfigBanner').hidden = !d.primeapi.live_misconfigured;
 
     $('admBalance').textContent = d.primeapi.balance_inr !== null ? formatInr(d.primeapi.balance_inr) : 'Unavailable';
@@ -1142,16 +1537,18 @@
   function renderManualQueue() {
     const container = $('admManualQueueContainer');
     const countEl = $('admManualQueueCount');
-    if (countEl) countEl.textContent = String(state.manualQueue.length);
+    const totalCount = state.manualLlOrders.length + state.manualQueue.length;
+    if (countEl) countEl.textContent = String(totalCount);
     if (!container) return;
     clear(container);
 
-    if (!state.manualQueue.length) {
+    if (!totalCount) {
       container.appendChild(
         renderEmptyState({
           iconPaths: ['M22 11.08V12a10 10 0 1 1-5.93-9.14', 'M22 4L12 14.01l-3-3'],
-          title: 'Manual queue is clear',
-          description: 'No pending Insurance, PUC, or Manual Desk orders need processing right now.',
+          tone: 'approved',
+          title: 'No pending requests',
+          description: 'All Manual LL Exam, Insurance, PUC, Challan, and Manual Desk requests are cleared.',
         })
       );
       return;
@@ -1167,6 +1564,125 @@
       )
     );
     const tbody = el('tbody');
+
+    for (const o of state.manualLlOrders) {
+      const fileCell = o.has_photo
+        ? el(
+            'div',
+            { class: 'cell-actions' },
+            el('button', {
+              type: 'button',
+              class: 'btn btn-secondary btn-sm',
+              text: 'Applicant Photo',
+              onClick: () =>
+                openModal({
+                  title: `Applicant Photo — ${o.order_code}`,
+                  subtitle: `App ${o.application_id} · ${o.state}`,
+                  bodyNodes: [
+                    el('img', {
+                      class: 'proof-img',
+                      src: `/api/admin/orders/${o.id}/photo`,
+                      alt: `Applicant photo for ${o.order_code}`,
+                    }),
+                  ],
+                  footerNodes: [
+                    el('a', {
+                      class: 'btn btn-primary',
+                      href: `/api/admin/orders/${o.id}/photo`,
+                      download: `${o.order_code}-photo`,
+                      text: 'Download',
+                    }),
+                    el('button', { type: 'button', class: 'btn btn-secondary', text: 'Close', onClick: () => closeModal() }),
+                  ],
+                }),
+            })
+          )
+        : el('span', { class: 'cell-sub', text: '—' });
+
+      const actions = el(
+        'div',
+        { class: 'cell-actions' },
+        el('button', {
+          type: 'button',
+          class: 'btn btn-ghost btn-sm',
+          text: 'Pass',
+          title: 'Reveal encrypted SMS password (audited)',
+          onClick: async () => {
+            try {
+              const r = await request(`/api/admin/orders/${o.id}/reveal-password`);
+              openModal({
+                title: `SMS Password — ${o.order_code}`,
+                subtitle: 'This view has been recorded in the security audit log.',
+                bodyNodes: [el('div', { class: 'qr-match-code', style: 'justify-content:center;', text: r.data.password })],
+                footerNodes: [el('button', { type: 'button', class: 'btn btn-secondary', text: 'Close', onClick: () => closeModal() })],
+              });
+            } catch (err) {
+              toast(err.message, 'danger');
+            }
+          },
+        }),
+        el('button', {
+          type: 'button',
+          class: 'btn btn-download-success btn-sm',
+          text: 'Complete & Upload',
+          onClick: () => openManualCompleteLlModal(o),
+        }),
+        el('button', {
+          type: 'button',
+          class: 'btn btn-danger btn-sm',
+          text: 'Reject & Refund',
+          onClick: () => openManualRejectLlModal(o),
+        })
+      );
+
+      tbody.appendChild(
+        el(
+          'tr',
+          {},
+          el('td', { class: 'mono cell-sub ts-cell', text: formatIst(o.created_at) }),
+          el(
+            'td',
+            {},
+            el(
+              'div',
+              { class: 'cell-stack' },
+              el('span', { class: 'mono', style: 'font-weight:600;', text: o.order_code }),
+              el('span', { text: o.user_name || '—' }),
+              el('span', { class: 'cell-sub mono', text: o.user_email || '' }),
+              o.user_phone ? el('span', { class: 'cell-sub mono', text: o.user_phone }) : null
+            )
+          ),
+          el(
+            'td',
+            {},
+            el(
+              'div',
+              { class: 'cell-stack' },
+              el(
+                'div',
+                { class: 'row', style: 'gap:6px;align-items:center;' },
+                el('span', { style: 'font-weight:700;', text: 'LL Exam — Manual Exam' }),
+                el('span', { class: 'badge badge-warn', text: o.order_status })
+              ),
+              renderInputChips('', [
+                ['Application', o.application_id],
+                ['DOB', o.dob],
+                ['State', o.state],
+                ['Password', o.password_masked],
+              ])
+            )
+          ),
+          el('td', {
+            class: 'mono',
+            style: 'font-weight:600;white-space:nowrap;',
+            text: formatInr(o.price_charged_inr),
+          }),
+          el('td', {}, fileCell),
+          el('td', {}, actions)
+        )
+      );
+    }
+
     for (const o of state.manualQueue) {
       const fileNodes = [];
       if (o.service_slug === 'traffic-rto-challan' && o.has_preview) {
@@ -1381,6 +1897,7 @@
     try {
       const res = await request('/api/admin/manual-queue');
       state.manualQueue = res.data.orders || [];
+      state.manualLlOrders = res.data.ll_orders || [];
       renderManualQueue();
     } catch (err) {
       toast(err.message || 'Could not load manual queue.', 'danger');
@@ -1396,8 +1913,9 @@
       container.appendChild(
         renderEmptyState({
           iconPaths: ['M21 12V7H5a2 2 0 0 1 0-4h14v4', 'M3 5v14a2 2 0 0 0 2 2h16v-5'],
-          title: 'No wallet top-up requests',
-          description: 'Customer UPI QR wallet top-ups (min ₹500) will appear here for approval.',
+          tone: 'pending',
+          title: 'No pending approval',
+          description: 'All customer UPI wallet top-ups (min ₹500) have been reviewed.',
         })
       );
       return;
@@ -1469,11 +1987,27 @@
     const container = $('admOrdersContainer');
     clear(container);
     if (!state.orders.length) {
+      const f = String($('admOrderStatusFilter')?.value || '').toUpperCase();
+      const q = String($('admOrderSearch')?.value || '').trim();
+      const admMap = {
+        AWAITING_PAYMENT: { tone: 'pending', title: 'No unpaid orders', description: 'No customer orders are awaiting payment.' },
+        PAYMENT_SUBMITTED: { tone: 'pending', title: 'No pending approval', description: 'No order payments are awaiting admin approval.' },
+        PAYMENT_REJECTED: { tone: 'rejected', title: 'No rejected payments', description: 'No order payments were rejected.' },
+        SUBMISSION_FAILED: { tone: 'rejected', title: 'No failed submissions', description: 'No orders need manual submission retry.' },
+        PENDING: { tone: 'pending', title: 'No pending orders', description: 'No LL Exam orders are waiting in the queue.' },
+        PROCESSING: { tone: 'processing', title: 'No processing orders', description: 'No LL Exam orders are currently processing.' },
+        COMPLETED: { tone: 'approved', title: 'No completed orders', description: 'No completed orders match yet.' },
+        REJECTED: { tone: 'rejected', title: 'No rejected orders', description: 'No orders have been rejected.' },
+      };
+      const spec = q
+        ? { tone: 'neutral', title: 'No matching orders', description: 'Try clearing the search query or status filter.' }
+        : admMap[f] || { tone: 'neutral', title: 'No orders yet', description: 'Customer LL Exam orders will appear here.' };
       container.appendChild(
         renderEmptyState({
           iconPaths: ['M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'],
-          title: 'No orders match',
-          description: 'Try clearing the search query or status filter.',
+          tone: spec.tone,
+          title: spec.title,
+          description: spec.description,
         })
       );
       return;
@@ -1647,8 +2181,9 @@
       container.appendChild(
         renderEmptyState({
           iconPaths: ['M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5'],
-          title: 'No password reset requests',
-          description: 'Customer SMS password reset requests will appear here for review.',
+          tone: 'pending',
+          title: 'No pending requests',
+          description: 'No customer SMS password reset requests are awaiting review.',
         })
       );
       return;

@@ -112,15 +112,18 @@
     return svg;
   }
 
-  function renderEmptyState({ iconPaths, title, description, ctaLabel, onCta }) {
+  function renderEmptyState({ iconPaths, title, description, ctaLabel, onCta, ctaVariant = 'primary', tone = '' }) {
+    const ALLOWED_TONES = new Set(['pending', 'processing', 'approved', 'rejected', 'neutral']);
+    const toneClass = ALLOWED_TONES.has(tone) ? ` is-${tone}` : '';
+    const btnClass = ctaVariant === 'secondary' ? 'btn btn-secondary btn-sm' : 'btn btn-primary';
     return el(
       'div',
-      { class: 'empty-state' },
-      el('div', { class: 'empty-icon' }, svgIcon(iconPaths, 22)),
+      { class: 'empty-state', role: 'status', 'aria-live': 'polite' },
+      el('div', { class: `empty-icon${toneClass}` }, svgIcon(iconPaths, 22)),
       el('h3', { class: 'empty-title', text: title }),
-      el('p', { class: 'empty-desc', text: description }),
+      description ? el('p', { class: 'empty-desc', text: description }) : null,
       ctaLabel
-        ? el('button', { type: 'button', class: 'btn btn-primary', text: ctaLabel, onClick: onCta })
+        ? el('button', { type: 'button', class: btnClass, text: ctaLabel, onClick: onCta })
         : null
     );
   }
@@ -484,6 +487,73 @@
     }
   }
 
+  /**
+   * Stamps thead column titles onto each tbody cell as data-label so <=767px viewports
+   * render clean stacked key-value cards instead of clipped horizontal-scroll tables.
+   */
+  function enableMobileCards(wrap) {
+    if (!wrap || typeof wrap.querySelector !== 'function') return wrap;
+    const table = wrap.querySelector('table');
+    if (!table) return wrap;
+    const headers = Array.from(table.querySelectorAll('thead th')).map((th) => th.textContent.trim());
+    if (!headers.length) return wrap;
+    wrap.classList.add('table-mobile-cards');
+    const rows = table.querySelectorAll('tbody tr');
+    rows.forEach((tr) => {
+      Array.from(tr.children).forEach((td, i) => {
+        if (headers[i]) td.setAttribute('data-label', headers[i]);
+      });
+    });
+    return wrap;
+  }
+
+  const DEFAULT_PREVIEW_LIMIT = 5;
+
+  /**
+   * Slices a list to a fast preview window unless expanded.
+   * Complexity: O(limit) when collapsed, O(n) when expanded. Zero innerHTML.
+   */
+  function sliceForPreview(items, { expanded = false, limit = DEFAULT_PREVIEW_LIMIT } = {}) {
+    const arr = Array.isArray(items) ? items : [];
+    const safeLimit = Math.max(1, Number(limit) || DEFAULT_PREVIEW_LIMIT);
+    const hasMore = arr.length > safeLimit;
+    const visible = !hasMore || expanded ? arr : arr.slice(0, safeLimit);
+    return { visible, hasMore, total: arr.length, limit: safeLimit };
+  }
+
+  function renderViewAllFooter({ total, visibleCount, expanded, onToggle, scrollTarget = null, label = 'items' }) {
+    if (!total || (visibleCount >= total && !expanded)) return null;
+    const countText = expanded
+      ? `Showing all ${total} ${label}`
+      : `Showing ${visibleCount} of ${total} ${label}`;
+    const btnText = expanded ? 'Show Less' : `View All (${total})`;
+    const chevron = svgIcon(['M6 9l6 6 6-6'], 15);
+    chevron.classList.add('list-preview-chevron');
+    if (expanded) chevron.classList.add('is-expanded');
+    const btn = el(
+      'button',
+      {
+        type: 'button',
+        class: 'btn btn-secondary btn-sm list-preview-btn',
+        'aria-expanded': expanded ? 'true' : 'false',
+        onClick: () => {
+          onToggle(!expanded);
+          if (expanded && scrollTarget && typeof scrollTarget.scrollIntoView === 'function') {
+            scrollTarget.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          }
+        },
+      },
+      el('span', { text: btnText }),
+      chevron
+    );
+    return el(
+      'div',
+      { class: 'list-preview-footer' },
+      el('span', { class: 'list-preview-count', text: countText }),
+      btn
+    );
+  }
+
   window.SDUi = {
     el,
     clear,
@@ -499,5 +569,8 @@
     openModal,
     closeModal,
     setFieldError,
+    enableMobileCards,
+    sliceForPreview,
+    renderViewAllFooter,
   };
 })();

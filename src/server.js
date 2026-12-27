@@ -27,9 +27,11 @@ function main() {
       console.log('  (Save this password safely — it is only printed once on initial setup.)\n');
     }
   });
-  // Keep persistent HTTP connections warm across bursts and proxies.
+  // Keep persistent HTTP connections warm across bursts and proxies while limiting Slowloris hangs.
   server.keepAliveTimeout = 65000;
   server.headersTimeout = 66000;
+  server.requestTimeout = 30000;
+  server.setTimeout(35000);
 
   let pollTimer = null;
   let startupPollTimer = null;

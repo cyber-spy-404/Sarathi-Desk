@@ -66,7 +66,8 @@ test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
       if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`);
     });
     await page.goto(srv.baseUrl, { waitUntil: 'networkidle' });
-    await expect(page.getByText('₹100.00').first()).toBeVisible();
+    await expect(page.locator('#authSection [role="tab"]')).toHaveText(['Sign In', 'Register']);
+    await expect(page.locator('#loginSubmitBtn')).toBeVisible();
     expect(errors).toEqual([]);
   });
 
@@ -93,14 +94,22 @@ test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
     await userPage.getByLabel('Full Name').fill(xssName);
     await userPage.getByLabel('Email', { exact: true }).fill('xss@test.local');
     await userPage.getByLabel('Mobile (10 digits)').fill('9876511111');
+    await userPage.getByLabel('State / UT').selectOption('West Bengal');
+    await userPage.getByLabel('City').fill('Kolkata');
     await userPage.getByLabel('Create Password').fill('StrongPass!123');
+    await userPage.getByLabel('Confirm Password').fill('StrongPass!123');
     await userPage.getByRole('button', { name: 'Create Account' }).click();
 
     await expect(userPage.getByRole('heading', { name: /Welcome,/ })).toContainText(xssName);
     expect(await userPage.evaluate(() => window.__xss)).toBeUndefined();
 
+    // Home keeps workspace tabs + full orders table hidden until explicitly opened
+    await expect(userPage.locator('#dashTabsBar')).toBeHidden();
+    await expect(userPage.locator('#dashPanelOrders')).toBeHidden();
+
     // Create ₹500 wallet top-up + submit UTR (every order deducts from wallet balance)
-    await userPage.getByRole('tab', { name: 'Wallet / Add Money' }).click();
+    await userPage.locator('#headerAddMoneyBtn').click();
+    await expect(userPage.locator('#dashTabsBar')).toBeVisible();
     await userPage.getByRole('button', { name: '₹500', exact: true }).click();
     await userPage.getByRole('button', { name: 'Generate UPI QR & Add Money' }).click();
     await expect(userPage.getByRole('dialog')).toBeVisible();
@@ -125,7 +134,7 @@ test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
 
     // User reloads and opens Wallet / Add Money -> XSS reject reason renders strictly as literal text
     await userPage.reload();
-    await userPage.getByRole('tab', { name: 'Wallet / Add Money' }).click();
+    await userPage.locator('#headerAddMoneyBtn').click();
     await expect(userPage.getByText(xssReason)).toBeVisible();
     expect(await userPage.evaluate(() => window.__xss)).toBeUndefined();
 
@@ -152,7 +161,10 @@ test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
     await phonePage.getByLabel('Full Name').fill('QR Tester');
     await phonePage.getByLabel('Email', { exact: true }).fill('qruser@test.local');
     await phonePage.getByLabel('Mobile (10 digits)').fill('9876522222');
+    await phonePage.getByLabel('State / UT').selectOption('Delhi');
+    await phonePage.getByLabel('City').fill('New Delhi');
     await phonePage.getByLabel('Create Password').fill('StrongPass!123');
+    await phonePage.getByLabel('Confirm Password').fill('StrongPass!123');
     await phonePage.getByRole('button', { name: 'Create Account' }).click();
     await expect(phonePage.getByRole('heading', { name: 'Welcome, QR Tester' })).toBeVisible();
 
@@ -190,15 +202,21 @@ test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
     const userAdmJs = await phonePage.evaluate(async () => (await fetch('/js/admin.js')).status);
     expect(userAdmJs).toBe(403);
 
-    // Desktop requests rotating QR login challenge (SVG vector QR)
+    // Unauthenticated entry shows ONLY Sign In and Register (no QR tab, promo, Hot Services, or drawer toggle)
     await desktopPage.goto(srv.baseUrl);
-    await desktopPage.getByRole('tab', { name: 'QR Login' }).click();
-    const openLink = desktopPage.locator('#qrOpenLink');
-    await expect(openLink).toBeVisible();
-    const qrSrc = await desktopPage.locator('#qrLoginImg').getAttribute('src');
-    expect(qrSrc).toMatch(/^data:image\/svg\+xml;base64,/);
-    const desktopCode = (await desktopPage.locator('#qrMatchCode').textContent()).trim();
-    const approveHref = await openLink.getAttribute('href');
+    await expect(desktopPage.locator('#authSection [role="tab"]')).toHaveText(['Sign In', 'Register']);
+    await expect(desktopPage.locator('#publicCatalogSection')).toHaveCount(0);
+    await expect(desktopPage.locator('#navDrawerToggle')).toBeHidden();
+
+    // Backend rotating QR login flow + single-use replay protection remain enforced
+    const chData = await desktopPage.evaluate(async () => {
+      const r = await fetch('/api/auth/qr/challenge', { method: 'POST' });
+      return r.json();
+    });
+    expect(chData.status).toBe(true);
+    expect(chData.data.qr_data_url).toMatch(/^data:image\/svg\+xml;base64,/);
+    const desktopCode = String(chData.data.match_code || '').trim();
+    const approveHref = chData.data.approve_url;
     expect(desktopCode).toMatch(/^\d{4}$/);
 
     // Phone opens QR approval link, sees matching 4-digit code, approves login
@@ -208,6 +226,12 @@ test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
     await expect(phonePage.getByRole('heading', { name: 'Login Approved' })).toBeVisible();
 
     // Desktop automatically consumes challenge and logs in!
+    const pollRes = await desktopPage.evaluate(async () => {
+      const r = await fetch('/api/auth/qr/status');
+      return r.json();
+    });
+    expect(pollRes.data.state).toBe('AUTHENTICATED');
+    await desktopPage.reload();
     await expect(desktopPage.getByRole('heading', { name: 'Welcome, QR Tester' })).toBeVisible({ timeout: 10000 });
 
     // Replaying the same approval link is rejected
@@ -232,7 +256,10 @@ test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
     await pageA.getByLabel('Full Name').fill('Wallet E2E');
     await pageA.getByLabel('Email', { exact: true }).fill('wallete2e@test.local');
     await pageA.getByLabel('Mobile (10 digits)').fill('9876533333');
+    await pageA.getByLabel('State / UT').selectOption('West Bengal');
+    await pageA.getByLabel('City').fill('Howrah');
     await pageA.getByLabel('Create Password').fill('StrongPass!123');
+    await pageA.getByLabel('Confirm Password').fill('StrongPass!123');
     await pageA.getByRole('button', { name: 'Create Account' }).click();
     await expect(pageA.getByRole('heading', { name: 'Welcome, Wallet E2E' })).toBeVisible();
 
@@ -248,16 +275,17 @@ test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
       const inp = document.getElementById('orderSearchInput');
       const inpCtx = new MouseEvent('contextmenu', { cancelable: true, bubbles: true });
       inp.dispatchEvent(inpCtx);
-      return { f12Blocked: f12.defaultPrevented, bodyCtxBlocked: bodyCtx.defaultPrevented, inputCtxAllowed: !inpCtx.defaultPrevented };
+      return { f12Blocked: f12.defaultPrevented, bodyCtxBlocked: bodyCtx.defaultPrevented, inputCtxBlocked: inpCtx.defaultPrevented };
     });
     expect(guardChecks).toEqual({
       f12Blocked: guardActive,
       bodyCtxBlocked: guardActive,
-      inputCtxAllowed: true,
+      inputCtxBlocked: guardActive,
     });
 
-    // Wallet min ₹500 + UPI mdaswifrezasarkar@oksbi
-    await pageA.getByRole('tab', { name: 'Wallet / Add Money' }).click();
+    // Wallet min ₹500 + UPI mdaswifrezasarkar@oksbi (workspace tabs stay hidden on Home until opened)
+    await expect(pageA.locator('#dashTabsBar')).toBeHidden();
+    await pageA.locator('#headerAddMoneyBtn').click();
     await expect(pageA.locator('#walletUpiBadge')).toHaveText('mdaswifrezasarkar@oksbi');
     await pageA.getByLabel('Amount to Add (₹) *').fill('300');
     await pageA.getByRole('button', { name: 'Generate UPI QR & Add Money' }).click();
@@ -282,25 +310,35 @@ test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
     // User A creates LL order -> ₹100.00 deducted instantly from wallet (no QR modal!) -> balance ₹400.00 and "-₹100.00" formatted cleanly!
     await pageA.reload();
     await expect(pageA.locator('#headerWalletBalance')).toHaveText('₹500.00');
-    await pageA.getByRole('tab', { name: 'New LL Exam Order' }).click();
+    await expect(pageA.locator('.desktop-nav')).toHaveCount(0);
+    await pageA.locator('#quickNewOrderBtn').click();
     await pageA.getByLabel('Application Number *').fill('9090808070');
     await pageA.getByLabel('Date of Birth *').fill('15081998');
     await pageA.getByLabel('LL Test Password (from SMS) *').fill('mn45pq');
-    await pageA.getByRole('button', { name: 'Pay ₹100.00 from Wallet & Submit' }).click();
+    await pageA.getByRole('button', { name: 'Pay ₹100.00 & Submit' }).click();
     await expect(pageA.locator('#headerWalletBalance')).toHaveText('₹400.00');
 
     await pageA.getByRole('tab', { name: 'Wallet / Add Money' }).click();
     await expect(pageA.getByText('-₹100.00')).toBeVisible();
 
-    // Responsive check: zero document horizontal overflow at mobile 390x844
+    // Wallet page hides Home overview sections (Application Status, Hot Services, Recent Orders)
+    await expect(pageA.locator('#appStatusSection')).toBeHidden();
+    await expect(pageA.locator('#featuredServicesSection')).toBeHidden();
+    await expect(pageA.locator('#recentOrdersSection')).toBeHidden();
+
+    // Responsive check on Wallet: zero document horizontal overflow at mobile 390x844
     await pageA.setViewportSize({ width: 390, height: 844 });
     const mobileOverflow = await pageA.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
     expect(mobileOverflow).toBe(false);
 
-    // Verify Homepage shows ONLY the 6 Hot Services (no full Service Categories accordion on home)
-    await expect(pageA.locator('#featuredServicesGrid .hot-card')).toHaveCount(6);
+    // Return to Home -> Home sections restored & shows the 7 Hot Services
+    await pageA.locator('#mobileBottomNav').getByRole('button', { name: 'Home' }).click();
+    await expect(pageA.locator('#appStatusSection')).toBeVisible();
+    await expect(pageA.locator('#recentOrdersSection')).toBeVisible();
+    await expect(pageA.locator('#featuredServicesGrid .hot-card')).toHaveCount(7);
     await expect(pageA.locator('#serviceCategoriesList')).toHaveCount(0);
     await expect(pageA.locator('#featuredServicesGrid')).toContainText('LL Exam Pass');
+    await expect(pageA.locator('#featuredServicesGrid')).toContainText('Manual Exam');
     await expect(pageA.locator('#featuredServicesGrid')).toContainText('Voter Card Mobile Link');
     await expect(pageA.locator('#featuredServicesGrid')).toContainText('Vehicle RC PDF S1 (HD)');
     await expect(pageA.locator('#featuredServicesGrid')).toContainText('Driving Licence PDF S1');
@@ -308,10 +346,14 @@ test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
     await expect(pageA.locator('#featuredServicesGrid')).toContainText('Traffic / RTO Challan');
     await expect(pageA.locator('#featuredServicesGrid')).not.toContainText('Traffic / RTO Challan Clearance');
 
-    // Open slide-over All-Services Navbar Drawer on mobile (390x844) -> verify all 22 categories & expand Vehicle inline
+    // Open slide-over All-Services Navbar Drawer on mobile (390x844) -> verify all 23 categories & expand LL Exam + Vehicle inline
     await pageA.locator('#navDrawerToggle').click();
     await expect(pageA.locator('#sdNavDrawer')).toBeVisible();
-    await expect(pageA.locator('#sdNavDrawer .nav-drawer-group')).toHaveCount(22);
+    await expect(pageA.locator('#sdNavDrawer .nav-drawer-group')).toHaveCount(23);
+    await pageA.locator('#sdNavDrawer').getByRole('button', { name: /^LL Exam\b/ }).click();
+    await expect(pageA.locator('#drawerCat-ll-exam')).toBeVisible();
+    await expect(pageA.locator('#drawerCat-ll-exam')).toContainText('Manual Exam');
+    await expect(pageA.locator('#drawerCat-ll-exam')).toContainText('Automatic (API Exam)');
     await pageA.locator('#sdNavDrawer').getByRole('button', { name: /^Vehicle\b/ }).click();
     await expect(pageA.locator('#drawerCat-vehicle')).toBeVisible();
     const expandedMobOverflow = await pageA.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
@@ -324,7 +366,7 @@ test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
     await expect(pageA.getByRole('heading', { name: 'Vehicle RC Details S1' })).toBeVisible();
     await expect(pageA.locator('#svcStatusSection')).toBeVisible();
     await pageA.getByLabel('Vehicle Number *').fill('DL01AB1234');
-    await pageA.getByRole('button', { name: /Pay ₹10\.00 from Wallet & Run/ }).click();
+    await pageA.getByRole('button', { name: /Pay ₹10\.00 & Submit/ }).click();
     await expect(pageA.locator('#svcResultCard')).toContainText('VERIFIED');
     await expect(pageA.locator('#svcStatApproved')).toHaveText('1');
     await expect(pageA.locator('#svcAuditCard')).toContainText('EXECUTED');
@@ -336,7 +378,10 @@ test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
     await pageB.getByLabel('Full Name').fill('Other User');
     await pageB.getByLabel('Email', { exact: true }).fill('otherb@test.local');
     await pageB.getByLabel('Mobile (10 digits)').fill('9876544444');
+    await pageB.getByLabel('State / UT').selectOption('Bihar');
+    await pageB.getByLabel('City').fill('Patna');
     await pageB.getByLabel('Create Password').fill('StrongPass!123');
+    await pageB.getByLabel('Confirm Password').fill('StrongPass!123');
     await pageB.getByRole('button', { name: 'Create Account' }).click();
     await expect(pageB.getByRole('heading', { name: 'Welcome, Other User' })).toBeVisible();
 

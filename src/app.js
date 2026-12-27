@@ -6,7 +6,7 @@ const helmet = require('helmet');
 const { createPrimeApiClient } = require('./primeapi');
 const { createPayflowClient } = require('./payflow');
 const { createAuthMiddleware } = require('./middleware/auth');
-const { createAntiTamperMiddleware } = require('./middleware/security');
+const { createAntiTamperMiddleware, rejectPrototypePollution } = require('./middleware/security');
 const { createRateLimiter } = require('./middleware/rateLimit');
 const { compressResponse } = require('./middleware/compress');
 const { createQrLoginService } = require('./services/qrLogin');
@@ -38,11 +38,14 @@ function createApp(config, db) {
         directives: {
           defaultSrc: ["'self'"],
           scriptSrc: ["'self'"],
+          scriptSrcAttr: ["'none'"],
           styleSrc: ["'self'", 'https://fonts.googleapis.com'],
           styleSrcAttr: ["'unsafe-inline'"],
           fontSrc: ["'self'", 'https://fonts.gstatic.com'],
           imgSrc: ["'self'", 'data:', 'blob:'],
           connectSrc: ["'self'"],
+          workerSrc: ["'self'"],
+          manifestSrc: ["'self'"],
           objectSrc: ["'none'"],
           frameAncestors: ["'none'"],
           baseUri: ["'self'"],
@@ -81,9 +84,12 @@ function createApp(config, db) {
     createPayflowWebhookRouter({ db, config, payflow, walletService, orderService, mailer })
   );
 
+  // Tight JSON body limit on unauthenticated auth endpoints to block memory/CPU exhaustion DoS.
+  app.use(['/api/auth', '/api/admin-auth'], express.json({ limit: '32kb' }));
   // Compressed base64 photo upload up to 5 MB raw (~6.7 MB base64).
   app.use(express.json({ limit: '8mb' }));
   app.use(express.urlencoded({ extended: false, limit: '256kb' }));
+  app.use(rejectPrototypePollution);
 
   const globalApiLimit = createRateLimiter({
     windowMs: 60 * 1000,
@@ -172,6 +178,17 @@ function createApp(config, db) {
     return res.sendFile(path.join(privateViewsDir, 'admin.html'));
   });
 
+  // Server-side WhatsApp support redirect so the phone number is never exposed in HTML/JS/CSS.
+  app.get('/support/whatsapp', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    const digits = String(config.supportWhatsappNumber || '').replace(/\D/g, '');
+    if (!/^[1-9]\d{9,14}$/.test(digits)) {
+      return res.status(503).json({ status: false, code: 503, error: 'WhatsApp support is currently unavailable.' });
+    }
+    return res.redirect(302, `https://wa.me/${digits}`);
+  });
+
   // Full directory page listing all 21 main services & all 84 sub-services.
   app.get(['/services', '/services/'], (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -205,15 +222,17 @@ function createApp(config, db) {
 
   app.use(
     express.static(publicDir, {
+      dotfiles: 'deny',
       extensions: ['html'],
-      maxAge: config.isProd ? '1h' : 0,
-      setHeaders: config.isProd
-        ? (res, filePath) => {
-            if (!filePath.endsWith('.html')) {
-              res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
-            }
-          }
-        : undefined,
+      maxAge: 0,
+      setHeaders: (res, filePath) => {
+        if (/\.(?:html|js|css)$/i.test(filePath)) {
+          // Force ETag revalidation so Cloudflare/proxies never mix new HTML with 4h-stale JS/CSS.
+          res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+        } else if (config.isProd) {
+          res.setHeader('Cache-Control', 'public, max-age=86400');
+        }
+      },
     })
   );
 

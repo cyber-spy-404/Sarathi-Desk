@@ -129,7 +129,7 @@ test('Daily catalog sync: disables offline services, protects admin pauses, upda
     const sync1 = await admin.req('/api/admin/services/sync', { method: 'POST' });
     assert.equal(sync1.status, 200);
     assert.equal(sync1.data.data.sync.status, 'SUCCESS');
-    assert.equal(sync1.data.data.sync.total_checked, 85);
+    assert.equal(sync1.data.data.sync.total_checked, 86);
     // Inactive = rc-details-s7 (admin paused) + dl-pdf-s7 (upstream false) + pan-to-name-dob-s7 (upstream false) + ll-exam-pass (omitted) = 4
     // Note: Insurance & PUC manual_callback services stay active regardless of PrimeAPI response!
     assert.equal(sync1.data.data.sync.inactive_count, 4);
@@ -185,9 +185,10 @@ test('Daily catalog sync: disables offline services, protects admin pauses, upda
     const fail2 = await admin.req('/api/admin/services/sync', { method: 'POST' });
     assert.equal(fail2.status, 502);
 
-    // Still 81 active services untouched (including local Insurance, PUC & Traffic Challan callback services)!
+    // Still 82 active services untouched (including local Manual LL Exam, Insurance, PUC & Traffic Challan services)!
     const pubAfterFail = (await user.req('/api/services/catalog')).data.data.categories.flatMap((c) => c.services);
-    assert.equal(pubAfterFail.filter((s) => s.isEnabled).length, 81);
+    assert.equal(pubAfterFail.filter((s) => s.isEnabled).length, 82);
+    assert.equal(pubAfterFail.find((s) => s.slug === 'll-exam-pass-manual').isEnabled, true);
     assert.equal(pubAfterFail.find((s) => s.slug === 'vehicle-insurance-request').isEnabled, true);
     assert.equal(pubAfterFail.find((s) => s.slug === 'vehicle-puc-request').isEnabled, true);
     assert.equal(pubAfterFail.find((s) => s.slug === 'traffic-rto-challan').isEnabled, true);

@@ -3,9 +3,10 @@
  */
 (function () {
   const { request, toast } = window.SDApi;
-  const { el, clear, formatInr, formatIst, statusBadge, renderInputChips, renderRemarkBox, svgIcon, openModal, closeModal } = window.SDUi;
+  const { el, clear, formatInr, formatIst, statusBadge, renderInputChips, renderRemarkBox, renderEmptyState, svgIcon, openModal, closeModal, enableMobileCards, sliceForPreview, renderViewAllFooter } = window.SDUi;
 
   const CATEGORY_ICONS = {
+    'll-exam': ['M12 15a5 5 0 1 0 0-10 5 5 0 0 0 0 10z', 'M8.5 14.5L7 22l5-3 5 3-1.5-7.5'],
     'driving-licence': ['M5 17h14v-5l-2-5H7l-2 5v5z', 'M7.5 17a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM16.5 17a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z'],
     aadhaar: ['M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M9 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM14 9h4M14 13h4M6 17c1-1.5 5-1.5 6 0'],
     pan: ['M6 4h11M6 9h11M9 4c4 0 5 5 0 5H6l8 11'],
@@ -45,6 +46,7 @@
     searchQuery: '',
     serviceOrders: [],
     serviceStatusFilter: 'ALL',
+    serviceOrdersExpanded: false,
     hooks: {
       isAuthenticated: () => false,
       getWalletBalance: () => 0,
@@ -686,12 +688,72 @@
           el('div', { class: 'state-multi-summary' }, countEl, clearBtn),
           chipsEl
         );
+      } else if (p.type === 'checkbox') {
+        const chkErr = el('span', { class: 'field-error', hidden: true });
+        const chk = el('input', {
+          id,
+          type: 'checkbox',
+          required: p.required,
+          onChange: () => {
+            chkErr.hidden = true;
+          },
+        });
+        fieldRefs.set(p.name, chk);
+        errRefs.set(p.name, chkErr);
+        if (service.slug === 'vehicle-puc-request' && p.name === 'terms_accepted') {
+          fieldsContainer.appendChild(
+            el(
+              'div',
+              { class: 'terms-panel' },
+              el(
+                'div',
+                { class: 'terms-head' },
+                el('span', { class: 'terms-title', text: 'Terms & Disclaimer' }),
+                el('span', { class: 'badge badge-info mono', text: '6 terms' })
+              ),
+              el(
+                'div',
+                { class: 'terms-box', tabindex: '0', 'aria-label': 'PUC Terms and Disclaimer' },
+                el(
+                  'ol',
+                  { class: 'terms-list' },
+                  ...[
+                    'OTP verification is mandatory for this service. The OTP will be sent by our Team manually, and our representative will contact the customer directly.',
+                    'The vehicle must have a valid Mobile Number linked to it.',
+                    'PUC will be done in 1 hour or less; in some cases it can take time.',
+                    'Please ensure the vehicle number, mobile number and photos are accurate and readable before submitting.',
+                    'After submitting the request, you can check the application status through the portal.',
+                    'Submission of the application does not guarantee approval and remains subject to verification and acceptance by the relevant authority/portal.',
+                  ].map((t, idx) => el('li', { class: 'terms-item' }, el('span', { class: 'terms-num', text: String(idx + 1) }), el('span', { text: t })))
+                )
+              ),
+              el('div', {
+                class: 'banner banner-warn',
+                role: 'note',
+                style: 'margin:0;font-size:13px;',
+                text: 'Important: If the customer does not receive or respond to the verification call, our representative may reject the submitted data/service request.',
+              }),
+              el('label', { class: 'terms-consent', for: id }, chk, el('span', { text: p.label })),
+              chkErr
+            )
+          );
+        } else {
+          fieldsContainer.appendChild(
+            el(
+              'div',
+              { class: 'field', style: 'grid-column:1 / -1;' },
+              el('label', { class: 'terms-consent', for: id }, chk, el('span', { text: p.label })),
+              chkErr
+            )
+          );
+        }
+        continue;
       } else if (p.type === 'select' && Array.isArray(p.options)) {
         input = el(
           'select',
           { id, class: 'select', required: p.required },
           el('option', { value: '', text: `Select ${p.label}` }),
-          ...p.options.map((opt) => el('option', { value: opt, text: opt }))
+          ...p.options.map((opt) => el('option', { value: opt, text: (p.optionLabels && p.optionLabels[opt]) || opt }))
         );
       } else if (p.type === 'textarea') {
         input = el('textarea', {
@@ -748,7 +810,7 @@
         el(
           'div',
           { class: 'field', style: p.type === 'textarea' || p.type === 'file' || p.type === 'multi_state' ? 'grid-column:1 / -1;' : '' },
-          el('label', { class: 'field-label', for: id, text: `${p.label}${p.required ? ' *' : ''}` }),
+          el('label', { class: 'field-label', for: id, text: `${p.label}${p.required && p.name !== 'card_type' ? ' *' : ''}` }),
           fieldBody || input,
           errEl
         )
@@ -756,23 +818,24 @@
     }
 
     const isCallback = service.customFlow === 'manual_callback';
+    const isPuc = service.slug === 'vehicle-puc-request';
     const submitBtn = el('button', {
       type: 'submit',
       class: 'btn btn-primary btn-lg btn-block',
       disabled: needsTopup,
       text: needsTopup
         ? `Insufficient Balance (Need ${formatInr(price)})`
-        : isCallback
-          ? price > 0
-            ? `Pay ${formatInr(price)} & Request Callback`
-            : service.slug === 'traffic-rto-challan'
-              ? 'Submit Challan Request'
-              : service.slug === 'vehicle-puc-request'
-                ? "Request PUC (We'll contact within 1 hour for OTP)"
+        : isPuc
+          ? `Pay ${formatInr(price > 0 ? price : 120)}`
+          : isCallback
+            ? price > 0
+              ? `Pay ${formatInr(price)} & Request Callback`
+              : service.slug === 'traffic-rto-challan'
+                ? 'Submit Challan Request'
                 : "Request Insurance (We'll contact within 1 hour)"
-          : price > 0
-            ? `Pay ${formatInr(price)} from Wallet & Run`
-            : 'Run Free Service Check',
+            : price > 0
+              ? `Pay ${formatInr(price)} & Submit`
+              : 'Run Free Service Check',
     });
 
     const form = el(
@@ -788,6 +851,8 @@
           for (const p of service.params) {
             if (p.type === 'file') {
               if (fileDataMap.has(p.name)) params[p.name] = fileDataMap.get(p.name);
+            } else if (p.type === 'checkbox') {
+              params[p.name] = Boolean(fieldRefs.get(p.name).checked);
             } else if (p.type === 'multi_state') {
               const vals = fieldRefs.get(p.name).getValues();
               if (p.required && !vals.length) {
@@ -846,7 +911,10 @@
       },
       banner,
       fieldsContainer,
-      submitBtn
+      submitBtn,
+      isPuc && !needsTopup
+        ? el('p', { class: 'field-hint', style: 'text-align:center;margin:-6px 0 0;', text: "We'll contact within 1 hour" })
+        : null
     );
 
     const topNotice = needsTopup
@@ -948,12 +1016,11 @@
 
     if (!catalogState.serviceOrders.length) {
       container.appendChild(
-        el(
-          'div',
-          { class: 'empty-state' },
-          el('h3', { class: 'empty-title', text: 'No quick-service runs yet' }),
-          el('p', { class: 'empty-desc', text: 'Open any category above to run Aadhaar, PAN, Vehicle, Voter, Bank, or PDF downloads.' })
-        )
+        renderEmptyState({
+          iconPaths: ['M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z', 'M14 2v6h6'],
+          title: 'No service requests yet',
+          description: 'Open any service category to run Aadhaar, PAN, Vehicle, Voter, Bank, Challan, or PDF downloads.',
+        })
       );
       return;
     }
@@ -962,29 +1029,51 @@
       matchesServiceBucket(o, catalogState.serviceStatusFilter)
     );
     if (!filteredOrders.length) {
-      const labelMap = {
-        GROUP_PENDING: 'Pending',
-        GROUP_PROCESSING: 'Processing',
-        GROUP_APPROVED: 'Approved',
-        GROUP_REJECTED: 'Rejected',
+      const emptyMap = {
+        GROUP_PENDING: {
+          tone: 'pending',
+          title: 'No pending requests',
+          description: 'No quick-service requests are currently pending.',
+          iconPaths: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M12 6v6l4 2'],
+        },
+        GROUP_PROCESSING: {
+          tone: 'processing',
+          title: 'No processing requests',
+          description: 'Nothing is currently in progress. Live updates refresh every 15 seconds.',
+          iconPaths: ['M21 12a9 9 0 1 1-6.219-8.56', 'M12 8v4l2.5 1.5'],
+        },
+        GROUP_APPROVED: {
+          tone: 'approved',
+          title: 'No approved requests',
+          description: 'Completed service requests and downloads will appear here.',
+          iconPaths: ['M22 11.08V12a10 10 0 1 1-5.93-9.14', 'M22 4L12 14.01l-3-3'],
+        },
+        GROUP_REJECTED: {
+          tone: 'rejected',
+          title: 'No rejected requests',
+          description: 'None of your quick-service requests were rejected or refunded.',
+          iconPaths: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M15 9l-6 6M9 9l6 6'],
+        },
       };
-      const label = labelMap[catalogState.serviceStatusFilter] || catalogState.serviceStatusFilter;
+      const spec = emptyMap[catalogState.serviceStatusFilter] || {
+        tone: 'neutral',
+        title: 'No matching requests',
+        description: 'No quick-service requests match the selected filter right now.',
+        iconPaths: ['M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16z', 'M21 21l-4.35-4.35'],
+      };
       container.appendChild(
-        el(
-          'div',
-          { class: 'empty-state' },
-          el('h3', { class: 'empty-title', text: `No ${label} service runs` }),
-          el('p', { class: 'empty-desc', text: `Nothing matches ${label} right now. Live updates stay active every 15 seconds.` }),
-          el('button', {
-            type: 'button',
-            class: 'btn btn-secondary btn-sm',
-            text: 'Show All Runs',
-            onClick: () => {
-              catalogState.serviceStatusFilter = 'ALL';
-              renderServiceOrdersTable();
-            },
-          })
-        )
+        renderEmptyState({
+          iconPaths: spec.iconPaths,
+          tone: spec.tone,
+          title: spec.title,
+          description: spec.description,
+          ctaLabel: 'Show All Requests',
+          ctaVariant: 'secondary',
+          onCta: () => {
+            catalogState.serviceStatusFilter = 'ALL';
+            renderServiceOrdersTable();
+          },
+        })
       );
       return;
     }
@@ -995,7 +1084,8 @@
       el('thead', {}, el('tr', {}, ['Code', 'Service', 'Input Summary', 'Amount', 'Status', 'Actions'].map((h) => el('th', { text: h }))))
     );
     const tbody = el('tbody');
-    for (const o of filteredOrders) {
+    const svcPreview = sliceForPreview(filteredOrders, { expanded: catalogState.serviceOrdersExpanded, limit: 5 });
+    for (const o of svcPreview.visible) {
       const safeExtUrl = (rd) => {
         if (!rd || typeof rd !== 'object') return null;
         for (const k of ['pdf_url', 'udyam_certificate_url', 'download_url']) {
@@ -1148,7 +1238,22 @@
     }
     tbl.appendChild(tbody);
     wrap.appendChild(tbl);
+    enableMobileCards(wrap);
     container.appendChild(wrap);
+    const svcFooter = svcPreview.hasMore
+      ? renderViewAllFooter({
+          total: svcPreview.total,
+          visibleCount: svcPreview.visible.length,
+          expanded: catalogState.serviceOrdersExpanded,
+          label: 'runs',
+          scrollTarget: $('dashPanelServiceHistory'),
+          onToggle: (next) => {
+            catalogState.serviceOrdersExpanded = next;
+            renderServiceOrdersTable();
+          },
+        })
+      : null;
+    if (svcFooter) container.appendChild(svcFooter);
   }
 
   function findServiceBySlug(slug) {

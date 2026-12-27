@@ -289,6 +289,7 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
       orderId,
       actorUserId: req.user.id,
       reason: req.body?.reason,
+      screenshotDataUri: req.body?.screenshot || req.body?.file || null,
       ip: auth.getClientIp(req),
     });
     if (!result.ok) {
@@ -901,7 +902,7 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
       if (requestedMode !== 'api' && requestedMode !== 'manual') {
         return res.status(422).json({ status: false, code: 422, error: 'fulfillment_mode must be "api" or "manual".' });
       }
-      if (def.customFlow === 'manual_callback' && requestedMode === 'api') {
+      if ((def.customFlow === 'manual_callback' || slug === 'll-exam-pass-manual') && requestedMode === 'api') {
         return res.status(422).json({ status: false, code: 422, error: 'This local desk service cannot be switched to PrimeAPI.' });
       }
       nextFulfillmentMode = requestedMode;
@@ -947,18 +948,31 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
   });
 
   router.get('/manual-queue', (_req, res) => {
-    if (!catalogService) return res.json({ status: true, data: { orders: [] } });
-    const rows = db
+    const svcRows = catalogService
+      ? db
+          .prepare(
+            `SELECT so.*, u.name AS user_name, u.email AS user_email, u.phone AS user_phone
+             FROM service_orders so JOIN users u ON u.id = so.user_id
+             WHERE so.status = 'PENDING'
+             ORDER BY so.created_at ASC LIMIT 200`
+          )
+          .all()
+      : [];
+    const llRows = db
       .prepare(
-        `SELECT so.*, u.name AS user_name, u.email AS user_email, u.phone AS user_phone
-         FROM service_orders so JOIN users u ON u.id = so.user_id
-         WHERE so.status = 'PENDING'
-         ORDER BY so.created_at ASC LIMIT 200`
+        `SELECT o.*, u.name AS user_name, u.email AS user_email, u.phone AS user_phone
+         FROM orders o JOIN users u ON u.id = o.user_id
+         WHERE o.primeapi_served_by = 'MANUAL'
+           AND o.order_status IN ('PENDING', 'PROCESSING')
+         ORDER BY o.created_at ASC LIMIT 200`
       )
       .all();
     res.json({
       status: true,
-      data: { orders: rows.map((r) => catalogService.formatServiceOrder(r, { includeAdmin: true })) },
+      data: {
+        orders: svcRows.map((r) => catalogService.formatServiceOrder(r, { includeAdmin: true })),
+        ll_orders: llRows.map((r) => orderService.formatOrderForClient(r, { includeAdminFields: true })),
+      },
     });
   });
 

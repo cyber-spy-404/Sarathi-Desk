@@ -204,7 +204,7 @@ function createCatalogSyncService(db, config, primeApi) {
 
       for (const def of SERVICES) {
         const existing = existingMap.get(def.slug) || null;
-        const isLocalCallback = def.customFlow === 'manual_callback';
+        const isLocalCallback = def.customFlow === 'manual_callback' || def.slug === 'll-exam-pass-manual';
         const item = isLocalCallback ? null : upstreamMap.get(def.slug.toLowerCase()) || null;
         const upstreamAvailable = isLocalCallback ? true : parseUpstreamAvailable(item);
         const parsedPrice = isLocalCallback ? null : parseUpstreamPrice(item);

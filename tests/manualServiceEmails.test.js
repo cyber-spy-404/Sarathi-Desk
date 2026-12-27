@@ -109,7 +109,7 @@ test('Every manual service sends BOTH admin alert email and customer confirmatio
     // 1. PUC callback request -> 2 emails (admin + customer)
     const puc = await user.req('/api/services/vehicle-puc-request/execute', {
       method: 'POST',
-      body: { params: { vehicle_number: 'DL01AB1234', mobile_number: '9876545555', fuel_type: 'Petrol' } },
+      body: { params: { vehicle_number: 'DL01AB1234', mobile_number: '9876545555', fuel_type: 'Petrol', terms_accepted: true } },
     });
     assert.equal(puc.status, 200);
     await waitForCount(smtp.messages, 2);
@@ -117,18 +117,18 @@ test('Every manual service sends BOTH admin alert email and customer confirmatio
     assert.ok(smtp.messages.some((m) => m.rcptTo.some((r) => r.includes('mdaswifrezasarkar@gmail.com')) && /Manual Request/i.test(m.raw)));
     assert.ok(smtp.messages.some((m) => m.rcptTo.some((r) => r.includes('manual@test.local')) && /Request Received/i.test(m.raw)));
 
-    // 2. Traffic / RTO Challan submit -> 2 more emails (total 4)
+    // 2. Traffic / RTO Challan submit -> 2 more emails (total 4; user no longer selects state)
     const ch = await user.req('/api/services/traffic-rto-challan/execute', {
       method: 'POST',
-      body: { params: { vehicle_number: 'WB02XY7788', mobile_number: '9876545555', states: ['West Bengal', 'Delhi'] } },
+      body: { params: { vehicle_number: 'WB02XY7788', mobile_number: '9876545555' } },
     });
     assert.equal(ch.status, 200);
     await waitForCount(smtp.messages, 4);
     assert.equal(smtp.messages.length, 4);
-    assert.ok(smtp.messages.slice(2).some((m) => /Price Proof Needed/i.test(m.raw) && /West Bengal, Delhi/.test(m.raw)));
+    assert.ok(smtp.messages.slice(2).some((m) => /Price Proof Needed/i.test(m.raw) && /WB02XY7788/.test(m.raw)));
     assert.ok(smtp.messages.slice(2).some((m) => m.rcptTo.some((r) => r.includes('manual@test.local')) && /Traffic \/ RTO Challan/.test(m.raw)));
 
-    // 3. Admin quotes challan -> 1 customer email (total 5)
+    // 3. Admin quotes challan -> 1 customer email (total 5) carrying admin-selected states
     const q = await admin.req(`/api/admin/service-orders/${ch.data.data.order.id}/challan-quote`, {
       method: 'POST',
       body: { amount: 400, service_charge: 50, states: ['West Bengal', 'Delhi'] },
@@ -136,6 +136,7 @@ test('Every manual service sends BOTH admin alert email and customer confirmatio
     assert.equal(q.status, 200);
     await waitForCount(smtp.messages, 5);
     assert.equal(smtp.messages.length, 5);
+    assert.ok(/West Bengal, Delhi/.test(smtp.messages[4].raw));
 
     // 4. Customer pays challan -> 2 emails (admin "Upload Final PDF" + customer receipt, total 7)
     const pay = await user.req(`/api/services/orders/${ch.data.data.order.id}/pay-challan`, { method: 'POST' });
@@ -226,9 +227,11 @@ test('Multiple notification emails (comma/semicolon-separated) deliver single SM
       method: 'POST',
       body: { name: 'Multi Notify', email: 'multi@test.local', phone: '9876546666', password: 'Password123!' },
     });
+    const multiUid = srv.db.prepare("SELECT id FROM users WHERE email = 'multi@test.local'").get().id;
+    srv.db.prepare('UPDATE users SET wallet_balance_inr = 500 WHERE id = ?').run(multiUid);
     const puc = await user.req('/api/services/vehicle-puc-request/execute', {
       method: 'POST',
-      body: { params: { vehicle_number: 'DL01MULTI1', mobile_number: '9876546666', fuel_type: 'Diesel' } },
+      body: { params: { vehicle_number: 'DL01MULTI1', mobile_number: '9876546666', fuel_type: 'Diesel', terms_accepted: true } },
     });
     assert.equal(puc.status, 200);
     await waitForCount(smtp.messages, 2);

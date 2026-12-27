@@ -122,6 +122,16 @@ test('Live status bucket filters (GROUP_PENDING, GROUP_PROCESSING, GROUP_APPROVE
     assert.equal((await userA.req('/api/services/orders?slug=traffic-rto-challan&status=GROUP_PENDING')).data.data.orders.length, 0);
     assert.equal((await userA.req('/api/services/orders?slug=traffic-rto-challan&status=GROUP_APPROVED')).data.data.orders.length, 2);
 
+    // Security: SQLi / unknown status allowlist returns [] without leaking rows; LIKE wildcards escaped.
+    assert.equal((await userA.req('/api/orders?status=INVALID_BUCKET')).data.data.orders.length, 0);
+    assert.equal((await userA.req(`/api/orders?status=${encodeURIComponent("' OR '1'='1")}`)).data.data.orders.length, 0);
+    assert.equal((await userA.req(`/api/orders?q=${encodeURIComponent('%')}`)).data.data.orders.length, 0);
+    assert.equal((await userA.req(`/api/orders?q=${encodeURIComponent('_')}`)).data.data.orders.length, 0);
+    assert.equal((await userA.req(`/api/orders?q=${encodeURIComponent("' OR 1=1 --")}`)).data.data.orders.length, 0);
+
+    // Summary total matches sum of all buckets including service_orders processing.
+    assert.equal(sum.total, sum.pending + sum.processing + sum.approved + sum.rejected);
+
     // Confirm User B sees 0 of User A's service orders and only 1 LL order.
     assert.equal((await userB.req('/api/orders?status=GROUP_PENDING')).data.data.orders.length, 1);
     assert.equal((await userB.req('/api/services/orders?slug=traffic-rto-challan&status=GROUP_APPROVED')).data.data.orders.length, 0);

@@ -337,6 +337,20 @@ function validateServiceParams(service, rawBody) {
       continue;
     }
 
+    if (service.slug === 'll-exam-pass-password-reset' && param.name === 'application_id') {
+      const appNo = strVal.replace(/\s+/g, '');
+      if (!/^\d{8,16}$/.test(appNo)) {
+        return {
+          ok: false,
+          field: param.name,
+          error: 'Application Number must be 8 to 16 digits.',
+        };
+      }
+      sanitized[param.name] = appNo;
+      summaryParts.push(`${param.name}=${appNo}`);
+      continue;
+    }
+
     // Documented PrimeAPI format normalizations & strict validation for API catalog endpoints.
     if (!service.customFlow) {
       if (['aadhaar_number', 'aadhaar_no', 'aadhar_no', 'uid', 'uidno'].includes(param.name)) {
@@ -611,7 +625,7 @@ function createCatalogService(db, config, primeApi, mailer = null) {
       }
     }
 
-    const isLockedManual = def.customFlow === 'manual_callback';
+    const isLockedManual = def.customFlow === 'manual_callback' || def.slug === 'll-exam-pass-manual';
     const fulfillmentMode = isLockedManual
       ? 'manual'
       : ov && ov.fulfillment_mode === 'manual'
@@ -657,7 +671,7 @@ function createCatalogService(db, config, primeApi, mailer = null) {
           retailPrice = Math.round(Number(userPrices.get(s.slug)) * 100) / 100;
           isCustomUserPrice = true;
         }
-        const isLockedManual = s.customFlow === 'manual_callback';
+        const isLockedManual = s.customFlow === 'manual_callback' || s.slug === 'll-exam-pass-manual';
         const fulfillmentMode = isLockedManual
           ? 'manual'
           : ov && ov.fulfillment_mode === 'manual'
@@ -916,6 +930,32 @@ function createCatalogService(db, config, primeApi, mailer = null) {
       return { ok: false, code: 422, field: validated.field, error: validated.error };
     }
 
+    // For LL Exam Pass Password Reset, accept ONLY Application Number from the user
+    // and resolve the caller's own active order_id server-side (IDOR-safe, ₹0 charged on miss).
+    let upstreamParams = validated.params;
+    if (service.slug === 'll-exam-pass-password-reset' && pricing.fulfillmentMode !== 'manual') {
+      const appId = validated.params.application_id;
+      const activeOrder = db
+        .prepare(
+          `SELECT id, order_code, primeapi_order_id, order_status
+           FROM orders
+           WHERE user_id = ? AND application_id = ?
+             AND order_status IN ('PENDING', 'PROCESSING')
+             AND primeapi_order_id IS NOT NULL
+           ORDER BY created_at DESC LIMIT 1`
+        )
+        .get(userId, appId);
+      if (!activeOrder) {
+        return {
+          ok: false,
+          code: 404,
+          field: 'application_id',
+          error: 'No active LL Exam order (PENDING or PROCESSING) found for this Application Number in your account.',
+        };
+      }
+      upstreamParams = { order_id: activeOrder.primeapi_order_id };
+    }
+
     const price = pricing.retailPriceInr;
     const orderCode = generateOrderCode('SV');
     const now = new Date().toISOString();
@@ -1114,7 +1154,7 @@ function createCatalogService(db, config, primeApi, mailer = null) {
     }
 
     // 2. Execute strictly allowlisted PrimeAPI request server-side.
-    const apiRes = await primeApi.executeCatalogService(service, validated.params);
+    const apiRes = await primeApi.executeCatalogService(service, upstreamParams);
     const doneAt = new Date().toISOString();
 
     if (apiRes.ok) {

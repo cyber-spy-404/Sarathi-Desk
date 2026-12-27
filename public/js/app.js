@@ -14,6 +14,9 @@
     openModal,
     closeModal,
     setFieldError,
+    enableMobileCards,
+    sliceForPreview,
+    renderViewAllFooter,
   } = window.SDUi;
 
   const state = {
@@ -23,8 +26,10 @@
     topups: [],
     transactions: [],
     orders: [],
+    allOrders: [],
     resets: [],
     compressedPhotoDataUri: null,
+    selectedLlMode: 'api',
     qrPollTimer: null,
     qrStopCountdown: null,
     qrActive: false,
@@ -34,6 +39,14 @@
     knownNotifIds: null,
     notifLoadedOrders: false,
     notifLoadedWallet: false,
+    sessions: [],
+    expandedLists: {
+      orders: false,
+      resets: false,
+      topups: false,
+      walletTx: false,
+      sessions: false,
+    },
   };
 
   function $(id) {
@@ -60,27 +73,54 @@
       btn.addEventListener('click', () => {
         pairs.forEach((p) => {
           const active = p.key === key;
-          $(p.tabId).setAttribute('aria-selected', String(active));
-          $(p.panelId).hidden = !active;
+          const tEl = $(p.tabId);
+          const pEl = $(p.panelId);
+          if (tEl) tEl.setAttribute('aria-selected', String(active));
+          if (pEl) pEl.hidden = !active;
         });
         if (typeof onSwitch === 'function') onSwitch(key);
       });
     });
   }
 
+  const DASH_TAB_MAP = {
+    orders: ['dashTabOrders', 'dashPanelOrders'],
+    new: ['dashTabNew', 'dashPanelNew'],
+    wallet: ['dashTabWallet', 'dashPanelWallet'],
+    svchistory: ['dashTabServiceHistory', 'dashPanelServiceHistory'],
+    resets: ['dashTabResets', 'dashPanelResets'],
+    security: ['dashTabSecurity', 'dashPanelSecurity'],
+  };
+
+  function setHomeSectionsHidden(hidden) {
+    for (const id of ['appStatusSection', 'featuredServicesSection', 'recentOrdersSection']) {
+      const sec = $(id);
+      if (sec) sec.hidden = Boolean(hidden);
+    }
+  }
+
+  function hideDashWorkspace() {
+    setHomeSectionsHidden(false);
+    const bar = $('dashTabsBar');
+    if (bar) bar.hidden = true;
+    for (const [tid, pid] of Object.values(DASH_TAB_MAP)) {
+      const t = $(tid);
+      const p = $(pid);
+      if (t) t.setAttribute('aria-selected', 'false');
+      if (p) p.hidden = true;
+    }
+  }
+
   function activateDashTab(key) {
-    const map = {
-      orders: ['dashTabOrders', 'dashPanelOrders'],
-      new: ['dashTabNew', 'dashPanelNew'],
-      wallet: ['dashTabWallet', 'dashPanelWallet'],
-      svchistory: ['dashTabServiceHistory', 'dashPanelServiceHistory'],
-      resets: ['dashTabResets', 'dashPanelResets'],
-      security: ['dashTabSecurity', 'dashPanelSecurity'],
-    };
-    for (const [k, [tid, pid]] of Object.entries(map)) {
+    setHomeSectionsHidden(key === 'wallet');
+    const bar = $('dashTabsBar');
+    if (bar) bar.hidden = false;
+    for (const [k, [tid, pid]] of Object.entries(DASH_TAB_MAP)) {
       const active = k === key;
-      $(tid).setAttribute('aria-selected', String(active));
-      $(pid).hidden = !active;
+      const tEl = $(tid);
+      const pEl = $(pid);
+      if (tEl) tEl.setAttribute('aria-selected', String(active));
+      if (pEl) pEl.hidden = !active;
     }
     if (key === 'wallet') loadWallet();
     if (key === 'svchistory' && window.SDCatalog) window.SDCatalog.loadServiceOrders();
@@ -175,12 +215,103 @@
 
   function populateStatesDropdown() {
     const select = $('llState');
-    clear(select);
+    const regSelect = $('regState');
     const states = state.config?.states || ['Uttar Pradesh'];
-    for (const s of states) {
-      const opt = el('option', { value: s, text: s });
-      if (s === 'Uttar Pradesh') opt.selected = true;
-      select.appendChild(opt);
+    if (select) {
+      clear(select);
+      for (const s of states) {
+        const opt = el('option', { value: s, text: s });
+        if (s === 'Uttar Pradesh') opt.selected = true;
+        select.appendChild(opt);
+      }
+    }
+    if (regSelect) {
+      clear(regSelect);
+      regSelect.appendChild(el('option', { value: '', text: 'Select state…' }));
+      for (const s of states) {
+        regSelect.appendChild(el('option', { value: s, text: s }));
+      }
+    }
+  }
+
+  function applyLlModeUi() {
+    const cfg = state.config;
+    if (!cfg) return;
+    const apiEnabled = cfg.ll_exam_api_enabled !== undefined
+      ? Boolean(cfg.ll_exam_api_enabled)
+      : cfg.ll_exam_enabled !== false && cfg.ll_exam_fulfillment_mode !== 'manual';
+    const manualEnabled = cfg.ll_exam_manual_enabled !== false;
+
+    if (state.selectedLlMode === 'api' && !apiEnabled && manualEnabled) {
+      state.selectedLlMode = 'manual';
+    } else if (state.selectedLlMode === 'manual' && !manualEnabled && apiEnabled) {
+      state.selectedLlMode = 'api';
+    }
+
+    const isManual = state.selectedLlMode === 'manual';
+    const apiPrice = Number(cfg.ll_exam_price_inr ?? 100);
+    const manualPrice = Number(cfg.ll_exam_manual_price_inr ?? apiPrice);
+    const activePrice = isManual ? manualPrice : apiPrice;
+    const activeFeeStr = formatInr(activePrice);
+
+    const apiPriceEl = $('llModeApiPrice');
+    const manPriceEl = $('llModeManualPrice');
+    if (apiPriceEl) apiPriceEl.textContent = apiEnabled ? formatInr(apiPrice) : 'Paused';
+    if (manPriceEl) manPriceEl.textContent = manualEnabled ? formatInr(manualPrice) : 'Paused';
+
+    const apiRadio = $('llModeApi');
+    const manRadio = $('llModeManual');
+    const apiCard = $('llModeCardApi');
+    const manCard = $('llModeCardManual');
+    if (apiRadio) {
+      apiRadio.checked = !isManual;
+      apiRadio.disabled = !apiEnabled;
+    }
+    if (manRadio) {
+      manRadio.checked = isManual;
+      manRadio.disabled = !manualEnabled;
+    }
+    if (apiCard) {
+      apiCard.classList.toggle('is-selected', !isManual);
+      apiCard.classList.toggle('is-disabled', !apiEnabled);
+    }
+    if (manCard) {
+      manCard.classList.toggle('is-selected', isManual);
+      manCard.classList.toggle('is-disabled', !manualEnabled);
+    }
+
+    $('formFeeLabel').textContent = activeFeeStr;
+    $('formFeeBadge').textContent = activeFeeStr;
+    $('formFeeSummary').textContent = activeFeeStr;
+
+    const newOrderBtn = $('newOrderSubmitBtn');
+    const activeEnabled = isManual ? manualEnabled : apiEnabled;
+    if (newOrderBtn) {
+      if (!activeEnabled) {
+        newOrderBtn.disabled = true;
+        newOrderBtn.textContent = 'Service Temporarily Paused';
+        setBanner(
+          'newOrderBanner',
+          isManual
+            ? 'Manual Exam service is temporarily paused by the administrator. Please check back soon.'
+            : cfg.ll_exam_admin_disabled
+              ? 'Automatic (API Exam) is temporarily paused by the administrator. Please check back soon.'
+              : 'Automatic (API Exam) is temporarily unavailable right now. Please try again shortly.',
+          'danger'
+        );
+      } else {
+        newOrderBtn.disabled = false;
+        newOrderBtn.textContent = `Pay ${activeFeeStr} & Submit`;
+        if (isManual) {
+          setBanner(
+            'newOrderBanner',
+            'Manual Exam selected — stored securely in our spreadsheet, emailed to our team, and proof screenshot uploaded after completion.',
+            'info'
+          );
+        } else {
+          setBanner('newOrderBanner', '');
+        }
+      }
     }
   }
 
@@ -191,7 +322,8 @@
     const resetStr = formatInr(cfg.password_reset_price_inr);
     const minTopup = Number(cfg.min_wallet_topup_inr ?? 500);
     const minTopupStr = formatInr(minTopup);
-    $('heroPriceAmount').textContent = feeStr;
+    const heroPrice = $('heroPriceAmount');
+    if (heroPrice) heroPrice.textContent = feeStr;
     $('kpiExamPrice').textContent = feeStr;
     $('kpiResetPrice').textContent = resetStr;
     $('kpiMinTopup').textContent = minTopupStr;
@@ -207,44 +339,11 @@
     if (cfg.upi_payee_name) {
       $('walletCardPayee').textContent = cfg.upi_payee_name;
     }
-    $('formFeeLabel').textContent = feeStr;
-    $('formFeeBadge').textContent = feeStr;
-    $('formFeeSummary').textContent = feeStr;
-    const newOrderBtn = $('newOrderSubmitBtn');
-    const llEnabled = cfg.ll_exam_enabled !== false;
-    const llManual = cfg.ll_exam_fulfillment_mode === 'manual';
-    if (newOrderBtn) {
-      if (!llEnabled) {
-        newOrderBtn.disabled = true;
-        newOrderBtn.textContent = 'Service Temporarily Paused';
-        setBanner(
-          'newOrderBanner',
-          cfg.ll_exam_admin_disabled
-            ? 'LL Exam Pass service is temporarily paused by the administrator. Please check back soon.'
-            : 'LL Exam Pass service is temporarily unavailable right now. Please try again shortly.',
-          'danger'
-        );
-      } else {
-        newOrderBtn.disabled = false;
-        newOrderBtn.textContent = `Pay ${feeStr} from Wallet & Submit`;
-        if (llManual) {
-          setBanner(
-            'newOrderBanner',
-            'Manual processing mode is active — our team will complete your LL exam and upload the completion screenshot here.',
-            'info'
-          );
-        } else {
-          setBanner('newOrderBanner', '');
-        }
-      }
-    }
+    applyLlModeUi();
 
-    const badge = $('modeBadge');
-    badge.hidden = false;
     const isLive = cfg.primeapi_mode === 'live';
-    badge.className = `badge ${isLive ? 'badge-success' : 'badge-info'}`;
-    $('modeBadgeText').textContent = isLive ? 'Live API' : 'Sandbox Mode';
-    $('sandboxNoticeBanner').hidden = isLive;
+    const sandboxNotice = $('sandboxNoticeBanner');
+    if (sandboxNotice) sandboxNotice.hidden = isLive;
 
     populateStatesDropdown();
   }
@@ -289,6 +388,7 @@
   function navigateToSection(target) {
     setBottomNavActive(target);
     if (target === 'home') {
+      hideDashWorkspace();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else if (target === 'services') {
       const sec = $('featuredServicesSection') || $('serviceCategoriesSection');
@@ -315,14 +415,14 @@
     const feed = $('recentOrdersFeed');
     if (!feed) return;
     clear(feed);
-    const items = state.orders.slice(0, 3);
+    const sourceOrders = state.allOrders.length ? state.allOrders : state.orders;
+    const items = sourceOrders.slice(0, 5);
     if (!items.length) {
       feed.appendChild(
         el(
           'div',
           { class: 'empty-state', style: 'padding:28px 16px;' },
           el('div', { class: 'empty-title', text: 'No orders yet' }),
-          el('p', { class: 'empty-desc', text: 'Create your first ₹100 LL Exam order using the Quick Access grid above.' }),
           el('button', {
             type: 'button',
             class: 'btn btn-primary btn-sm',
@@ -351,13 +451,13 @@
             : 'date-chip';
 
       const sideActions = el('div', { class: 'row', style: 'gap:6px;justify-content:flex-end;' });
-      if (o.order_status === 'COMPLETED' && o.screenshot_available) {
+      if ((o.order_status === 'COMPLETED' || o.order_status === 'REJECTED') && o.screenshot_available) {
         sideActions.appendChild(
           el('a', {
-            class: 'btn btn-download-success btn-sm',
+            class: o.order_status === 'REJECTED' ? 'btn btn-secondary btn-sm' : 'btn btn-download-success btn-sm',
             href: `/api/orders/${o.id}/screenshot?download=1`,
             download: `${o.order_code}-screenshot`,
-            text: 'Download Screenshot',
+            text: o.order_status === 'REJECTED' ? 'Download Status Card' : 'Download Screenshot',
           })
         );
       }
@@ -402,9 +502,15 @@
         el('button', {
           type: 'button',
           class: 'section-link',
-          text: 'View All Orders',
+          text: sourceOrders.length > 5 ? `View All Orders (${sourceOrders.length})` : 'View All Orders',
           onClick: () => {
+            state.expandedLists.orders = true;
+            $('orderStatusFilter').value = '';
+            $('orderSearchInput').value = '';
+            syncOrderFilterUI('');
+            applyOrdersFilter();
             activateDashTab('orders');
+            setBottomNavActive('orders');
             $('dashPanelOrders').scrollIntoView({ behavior: 'smooth', block: 'start' });
           },
         })
@@ -425,6 +531,10 @@
     if (bnav) bnav.hidden = !authed;
     const dnav = $('desktopNavbar');
     if (dnav) dnav.hidden = !authed;
+    const drawerBtn = $('navDrawerToggle');
+    if (drawerBtn) drawerBtn.hidden = !authed;
+    const hdrServicesBtn = $('headerServicesBtn');
+    if (hdrServicesBtn) hdrServicesBtn.hidden = !authed;
     const mainEl = document.querySelector('main.main-content');
     if (mainEl) mainEl.classList.toggle('has-bottom-nav', authed);
     const isAdmin = authed && state.user.role === 'admin';
@@ -480,9 +590,17 @@
     if (window.SDMotion) window.SDMotion.refreshReveals();
     loadStatusSummary();
 
-    const urlTab = new URLSearchParams(window.location.search).get('tab');
+    const qs = new URLSearchParams(window.location.search);
+    const urlMode = String(qs.get('mode') || '').trim().toLowerCase();
+    if (urlMode === 'manual' || urlMode === 'api') {
+      state.selectedLlMode = urlMode;
+      applyLlModeUi();
+    }
+    const urlTab = qs.get('tab');
     if (urlTab && ['orders', 'new', 'wallet', 'svchistory', 'services', 'security'].includes(urlTab)) {
       window.setTimeout(() => navigateToSection(urlTab), 180);
+    } else {
+      hideDashWorkspace();
     }
 
     // Live UI refresh every 15s (plus visibilitychange) to pick up admin approvals / background status polls.
@@ -510,6 +628,8 @@
       ['Full Name', state.user.name],
       ['Email', state.user.email],
       ['Mobile', state.user.phone],
+      ...(state.user.state ? [['State', state.user.state]] : []),
+      ...(state.user.city ? [['City', state.user.city]] : []),
       ['Role', state.user.role.toUpperCase()],
       ['Member Since', formatIst(state.user.created_at)],
     ];
@@ -517,6 +637,35 @@
       kv.appendChild(el('span', { class: 'kv-key', text: k }));
       kv.appendChild(el('span', { class: 'kv-val mono', text: v }));
     }
+  }
+
+  /**
+   * Matches an LL Exam order against a bucket key or exact status in O(1).
+   * Shared between client-side instant filter and empty-state messaging.
+   */
+  function matchesOrderBucket(order, filterVal) {
+    const f = String(filterVal || '').trim().toUpperCase();
+    if (!f) return true;
+    const st = String(order?.order_status || '').toUpperCase();
+    if (f === 'GROUP_PENDING') return st === 'AWAITING_PAYMENT' || st === 'PAYMENT_SUBMITTED' || st === 'SUBMITTING' || st === 'PENDING';
+    if (f === 'GROUP_PROCESSING') return st === 'PROCESSING';
+    if (f === 'GROUP_APPROVED') return st === 'COMPLETED';
+    if (f === 'GROUP_REJECTED') return st === 'REJECTED' || st === 'PAYMENT_REJECTED' || st === 'CANCELLED' || st === 'SUBMISSION_FAILED';
+    return st === f;
+  }
+
+  function matchesOrderQuery(order, rawQuery) {
+    const q = String(rawQuery || '').trim().toLowerCase();
+    if (!q) return true;
+    return [order?.order_code, order?.application_id, order?.dob, order?.utr, order?.primeapi_order_id]
+      .some((v) => v !== null && v !== undefined && String(v).toLowerCase().includes(q));
+  }
+
+  function applyOrdersFilter() {
+    const st = $('orderStatusFilter')?.value || '';
+    const q = $('orderSearchInput')?.value || '';
+    state.orders = state.allOrders.filter((o) => matchesOrderBucket(o, st) && matchesOrderQuery(o, q));
+    renderOrdersTable();
   }
 
   async function loadOrders(showSkeleton) {
@@ -539,14 +688,14 @@
     const controller = new AbortController();
     state.ordersAbortController = controller;
 
-    const q = encodeURIComponent($('orderSearchInput').value.trim());
-    const st = encodeURIComponent($('orderStatusFilter').value);
     try {
-      const res = await request(`/api/orders?q=${q}&status=${st}`, { signal: controller.signal });
+      // Fetch unfiltered user order list once (bounded LIMIT 200) so bucket/search switches
+      // execute synchronously in O(n) with 0 network round-trips and never wipe tab counts or Home feed.
+      const res = await request('/api/orders', { signal: controller.signal });
       if (state.ordersAbortController !== controller) return;
-      state.orders = res.data.orders || [];
+      state.allOrders = res.data.orders || [];
       state.resets = res.data.password_resets || [];
-      renderOrdersTable();
+      applyOrdersFilter();
       renderResetsTable();
       updateKpis();
     } catch (err) {
@@ -556,7 +705,7 @@
   }
 
   function updateKpis() {
-    const orders = state.orders;
+    const orders = state.allOrders;
     const animate = window.SDMotion && window.SDMotion.animateNumber;
     const setInt = (node, val) => {
       if (!node) return;
@@ -687,7 +836,7 @@
   function buildNotifications() {
     const items = [];
 
-    for (const o of state.orders || []) {
+    for (const o of state.allOrders || []) {
       const ts = o.updated_at || o.created_at;
       const baseMeta = `${o.order_code} • App ${o.application_id}`;
       let title = null;
@@ -949,19 +1098,145 @@
     });
   }
 
+  function getOrderEmptyStateSpec(statusVal, searchVal) {
+    const q = String(searchVal || '').trim();
+    if (q) {
+      return {
+        tone: 'neutral',
+        iconPaths: ['M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16z', 'M21 21l-4.35-4.35'],
+        title: 'No matching orders',
+        description: `No orders matched "${q.slice(0, 60)}". Try a different order code, application number, or UTR.`,
+        ctaLabel: 'Clear Search & Filters',
+      };
+    }
+    const f = String(statusVal || '').trim().toUpperCase();
+    const map = {
+      GROUP_PENDING: {
+        tone: 'pending',
+        iconPaths: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M12 6v6l4 2'],
+        title: 'No pending orders',
+        description: 'All your LL Exam orders have moved past the pending queue.',
+      },
+      PENDING: {
+        tone: 'pending',
+        iconPaths: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M12 6v6l4 2'],
+        title: 'No pending orders',
+        description: 'No LL Exam orders are currently waiting in the queue.',
+      },
+      SUBMITTING: {
+        tone: 'pending',
+        iconPaths: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M12 6v6l4 2'],
+        title: 'No pending orders',
+        description: 'No orders are currently being submitted.',
+      },
+      AWAITING_PAYMENT: {
+        tone: 'pending',
+        iconPaths: ['M21 12V7H5a2 2 0 0 1 0-4h14v4', 'M3 5v14a2 2 0 0 0 2 2h16v-5'],
+        title: 'No unpaid orders',
+        description: 'Every LL Exam order has already been paid from your wallet.',
+      },
+      PAYMENT_SUBMITTED: {
+        tone: 'pending',
+        iconPaths: ['M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z', 'M12 8v4M12 16h.01'],
+        title: 'No pending approval',
+        description: 'No order payments are waiting for admin verification right now.',
+      },
+      GROUP_PROCESSING: {
+        tone: 'processing',
+        iconPaths: ['M21 12a9 9 0 1 1-6.219-8.56', 'M12 8v4l2.5 1.5'],
+        title: 'No processing orders',
+        description: 'Nothing is currently in progress. Statuses refresh automatically every 15 seconds.',
+      },
+      PROCESSING: {
+        tone: 'processing',
+        iconPaths: ['M21 12a9 9 0 1 1-6.219-8.56', 'M12 8v4l2.5 1.5'],
+        title: 'No processing orders',
+        description: 'Nothing is currently in progress. Statuses refresh automatically every 15 seconds.',
+      },
+      GROUP_APPROVED: {
+        tone: 'approved',
+        iconPaths: ['M22 11.08V12a10 10 0 1 1-5.93-9.14', 'M22 4L12 14.01l-3-3'],
+        title: 'No approved orders',
+        description: 'Completed LL Exam orders and downloadable screenshots will appear here.',
+      },
+      COMPLETED: {
+        tone: 'approved',
+        iconPaths: ['M22 11.08V12a10 10 0 1 1-5.93-9.14', 'M22 4L12 14.01l-3-3'],
+        title: 'No completed orders',
+        description: 'Completed LL Exam orders and downloadable screenshots will appear here.',
+      },
+      GROUP_REJECTED: {
+        tone: 'rejected',
+        iconPaths: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M15 9l-6 6M9 9l6 6'],
+        title: 'No rejected orders',
+        description: 'None of your LL Exam orders were rejected or refunded.',
+      },
+      REJECTED: {
+        tone: 'rejected',
+        iconPaths: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M15 9l-6 6M9 9l6 6'],
+        title: 'No rejected orders',
+        description: 'None of your LL Exam orders are marked rejected.',
+      },
+      PAYMENT_REJECTED: {
+        tone: 'rejected',
+        iconPaths: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M15 9l-6 6M9 9l6 6'],
+        title: 'No rejected payments',
+        description: 'No order payments were rejected.',
+      },
+      CANCELLED: {
+        tone: 'rejected',
+        iconPaths: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M15 9l-6 6M9 9l6 6'],
+        title: 'No cancelled orders',
+        description: 'No LL Exam orders have been cancelled.',
+      },
+      SUBMISSION_FAILED: {
+        tone: 'rejected',
+        iconPaths: ['M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z', 'M12 9v4M12 17h.01'],
+        title: 'No failed submissions',
+        description: 'No orders are stuck with a submission failure.',
+      },
+    };
+    return map[f] || null;
+  }
+
   function renderOrdersTable() {
     const container = $('ordersTableContainer');
     clear(container);
     if (!state.orders.length) {
-      container.appendChild(
-        renderEmptyState({
-          iconPaths: ['M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z', 'M14 2v6h6', 'M9 15l2 2 4-4'],
-          title: 'No LL Exam orders yet',
-          description: 'Create your first order to receive a dynamic ₹100 UPI QR code and start tracking status updates.',
-          ctaLabel: 'Create LL Exam Order',
-          onCta: () => activateDashTab('new'),
-        })
-      );
+      const statusVal = $('orderStatusFilter')?.value || '';
+      const searchVal = $('orderSearchInput')?.value || '';
+      const hasAnyOrders = state.allOrders.length > 0;
+      const spec = hasAnyOrders || statusVal || searchVal.trim()
+        ? getOrderEmptyStateSpec(statusVal, searchVal)
+        : null;
+      if (spec) {
+        container.appendChild(
+          renderEmptyState({
+            iconPaths: spec.iconPaths,
+            tone: spec.tone,
+            title: spec.title,
+            description: spec.description,
+            ctaLabel: spec.ctaLabel || 'Show All Orders',
+            ctaVariant: 'secondary',
+            onCta: () => {
+              $('orderStatusFilter').value = '';
+              $('orderSearchInput').value = '';
+              syncOrderFilterUI('');
+              applyOrdersFilter();
+            },
+          })
+        );
+      } else {
+        container.appendChild(
+          renderEmptyState({
+            iconPaths: ['M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z', 'M14 2v6h6', 'M9 15l2 2 4-4'],
+            title: 'No LL Exam orders yet',
+            description: 'Place your first ₹100 LL Exam order directly from your wallet and track live status updates here.',
+            ctaLabel: 'Create LL Exam Order',
+            onCta: () => activateDashTab('new'),
+          })
+        );
+      }
       return;
     }
 
@@ -982,7 +1257,8 @@
     );
 
     const tbody = el('tbody');
-    for (const o of state.orders) {
+    const ordersPreview = sliceForPreview(state.orders, { expanded: state.expandedLists.orders, limit: 5 });
+    for (const o of ordersPreview.visible) {
       const actions = el('div', { class: 'cell-actions' });
 
       if (o.order_status === 'AWAITING_PAYMENT' || o.order_status === 'PAYMENT_REJECTED') {
@@ -1041,12 +1317,12 @@
         );
       }
 
-      if (o.order_status === 'COMPLETED' && o.screenshot_available) {
+      if ((o.order_status === 'COMPLETED' || o.order_status === 'REJECTED') && o.screenshot_available) {
         actions.appendChild(
           el('button', {
             type: 'button',
-            class: 'btn btn-primary btn-sm',
-            text: 'View Screenshot',
+            class: o.order_status === 'REJECTED' ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm',
+            text: o.order_status === 'REJECTED' ? 'View Status Card' : 'View Screenshot',
             onClick: () => openScreenshotModal(o),
           })
         );
@@ -1119,7 +1395,22 @@
 
     table.appendChild(tbody);
     wrap.appendChild(table);
+    enableMobileCards(wrap);
     container.appendChild(wrap);
+    const ordersFooter = ordersPreview.hasMore
+      ? renderViewAllFooter({
+          total: ordersPreview.total,
+          visibleCount: ordersPreview.visible.length,
+          expanded: state.expandedLists.orders,
+          label: 'orders',
+          scrollTarget: $('dashPanelOrders'),
+          onToggle: (next) => {
+            state.expandedLists.orders = next;
+            renderOrdersTable();
+          },
+        })
+      : null;
+    if (ordersFooter) container.appendChild(ordersFooter);
   }
 
   function renderResetsTable() {
@@ -1129,8 +1420,9 @@
       container.appendChild(
         renderEmptyState({
           iconPaths: ['M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4'],
-          title: 'No password reset requests',
-          description: 'Need the LL test SMS password resent? Open My Orders and click "Resend Pass" on any PENDING or PROCESSING order.',
+          title: 'No pending reset requests',
+          tone: 'pending',
+          description: 'No SMS password reset requests are pending right now. Use "Resend Pass" on any active order in My Orders.',
           ctaLabel: 'Go to My Orders',
           onCta: () => activateDashTab('orders'),
         })
@@ -1148,7 +1440,8 @@
       )
     );
     const tbody = el('tbody');
-    for (const r of state.resets) {
+    const resetsPreview = sliceForPreview(state.resets, { expanded: state.expandedLists.resets, limit: 5 });
+    for (const r of resetsPreview.visible) {
       const actions = el('div', { class: 'cell-actions' });
       if (r.status === 'AWAITING_PAYMENT' || r.status === 'PAYMENT_REJECTED') {
         actions.appendChild(
@@ -1210,7 +1503,22 @@
     }
     table.appendChild(tbody);
     wrap.appendChild(table);
+    enableMobileCards(wrap);
     container.appendChild(wrap);
+    const resetsFooter = resetsPreview.hasMore
+      ? renderViewAllFooter({
+          total: resetsPreview.total,
+          visibleCount: resetsPreview.visible.length,
+          expanded: state.expandedLists.resets,
+          label: 'requests',
+          scrollTarget: $('dashPanelResets'),
+          onToggle: (next) => {
+            state.expandedLists.resets = next;
+            renderResetsTable();
+          },
+        })
+      : null;
+    if (resetsFooter) container.appendChild(resetsFooter);
   }
 
   async function payOrderFromWalletUi(order) {
@@ -1281,7 +1589,8 @@
       el('thead', {}, el('tr', {}, ['Top-up Code', 'Amount', 'UTR Reference', 'Status', 'Created (IST)', 'Actions'].map((h) => el('th', { text: h }))))
     );
     const tbody = el('tbody');
-    for (const t of state.topups) {
+    const topupsPreview = sliceForPreview(state.topups, { expanded: state.expandedLists.topups, limit: 5 });
+    for (const t of topupsPreview.visible) {
       const actions = el('div', { class: 'cell-actions' });
       if (t.payment_status === 'UNPAID' || t.payment_status === 'REJECTED') {
         actions.appendChild(
@@ -1312,7 +1621,22 @@
     }
     tbl.appendChild(tbody);
     wrap.appendChild(tbl);
+    enableMobileCards(wrap);
     container.appendChild(wrap);
+    const topupsFooter = topupsPreview.hasMore
+      ? renderViewAllFooter({
+          total: topupsPreview.total,
+          visibleCount: topupsPreview.visible.length,
+          expanded: state.expandedLists.topups,
+          label: 'top-ups',
+          scrollTarget: $('walletTopupsContainer'),
+          onToggle: (next) => {
+            state.expandedLists.topups = next;
+            renderWalletTopups();
+          },
+        })
+      : null;
+    if (topupsFooter) container.appendChild(topupsFooter);
   }
 
   function renderWalletTransactions() {
@@ -1335,7 +1659,8 @@
       el('thead', {}, el('tr', {}, ['Time (IST)', 'Type', 'Reference', 'Note', 'Amount', 'Balance After'].map((h) => el('th', { text: h }))))
     );
     const tbody = el('tbody');
-    for (const tx of state.transactions) {
+    const txPreview = sliceForPreview(state.transactions, { expanded: state.expandedLists.walletTx, limit: 5 });
+    for (const tx of txPreview.visible) {
       const isCredit = Number(tx.amount_inr) >= 0;
       tbody.appendChild(
         el(
@@ -1352,7 +1677,22 @@
     }
     tbl.appendChild(tbody);
     wrap.appendChild(tbl);
+    enableMobileCards(wrap);
     container.appendChild(wrap);
+    const txFooter = txPreview.hasMore
+      ? renderViewAllFooter({
+          total: txPreview.total,
+          visibleCount: txPreview.visible.length,
+          expanded: state.expandedLists.walletTx,
+          label: 'transactions',
+          scrollTarget: $('walletTxContainer'),
+          onToggle: (next) => {
+            state.expandedLists.walletTx = next;
+            renderWalletTransactions();
+          },
+        })
+      : null;
+    if (txFooter) container.appendChild(txFooter);
   }
 
   async function openTopupPaymentModal(topupId) {
@@ -1558,12 +1898,12 @@
     }
 
     const foot = [el('button', { type: 'button', class: 'btn btn-secondary', text: 'Close', onClick: () => closeModal() })];
-    if (o.order_status === 'COMPLETED' && o.screenshot_available) {
+    if ((o.order_status === 'COMPLETED' || o.order_status === 'REJECTED') && o.screenshot_available) {
       foot.unshift(
         el('button', {
           type: 'button',
-          class: 'btn btn-primary',
-          text: 'View Screenshot',
+          class: o.order_status === 'REJECTED' ? 'btn btn-secondary' : 'btn btn-primary',
+          text: o.order_status === 'REJECTED' ? 'View Status Card' : 'View Screenshot',
           onClick: () => openScreenshotModal(o),
         })
       );
@@ -1575,18 +1915,24 @@
   function openScreenshotModal(o) {
     const viewUrl = `/api/orders/${o.id}/screenshot`;
     const downloadUrl = `/api/orders/${o.id}/screenshot?download=1`;
+    const isRejected = o.order_status === 'REJECTED';
     openModal({
-      title: `Completion Screenshot — ${o.order_code}`,
+      title: `${isRejected ? 'Status Card' : 'Completion Screenshot'} — ${o.order_code}`,
       subtitle: `Application ${o.application_id}`,
       wide: true,
       bodyNodes: [
-        el('img', { class: 'proof-img', src: viewUrl, alt: `Completion screenshot for order ${o.order_code}` }),
+        el('img', { class: 'proof-img', src: viewUrl, alt: `${isRejected ? 'Status card' : 'Completion screenshot'} for order ${o.order_code}` }),
         o.primeapi_message
           ? renderRemarkBox(o.primeapi_message, { label: 'Remark / Status Note', status: o.order_status })
           : null,
       ].filter(Boolean),
       footerNodes: [
-        el('a', { class: 'btn btn-download-success', href: downloadUrl, download: `${o.order_code}-screenshot`, text: 'Download Screenshot' }),
+        el('a', {
+          class: isRejected ? 'btn btn-primary' : 'btn btn-download-success',
+          href: downloadUrl,
+          download: `${o.order_code}-${isRejected ? 'status-card' : 'screenshot'}`,
+          text: isRejected ? 'Download Status Card' : 'Download Screenshot',
+        }),
         el('button', { type: 'button', class: 'btn btn-secondary', text: 'Close', onClick: () => closeModal() }),
       ],
     });
@@ -1647,34 +1993,55 @@
     }
   }
 
-  async function loadSessions() {
+  function renderSessionsTable() {
     const container = $('sessionsTableContainer');
     clear(container);
+    const sessions = state.sessions || [];
+    const wrap = el('div', { class: 'table-wrap' });
+    const tbl = el('table');
+    tbl.appendChild(
+      el('thead', {}, el('tr', {}, ['Method', 'IP Address', 'Browser', 'Last Active (IST)', 'Status'].map((h) => el('th', { text: h }))))
+    );
+    const tbody = el('tbody');
+    const sessPreview = sliceForPreview(sessions, { expanded: state.expandedLists.sessions, limit: 5 });
+    for (const s of sessPreview.visible) {
+      tbody.appendChild(
+        el(
+          'tr',
+          {},
+          el('td', {}, el('span', { class: 'badge badge-info', text: s.login_method.toUpperCase() })),
+          el('td', { class: 'mono cell-sub', text: s.ip_address || '—' }),
+          el('td', { class: 'cell-sub', text: (s.user_agent || 'Browser').slice(0, 64) }),
+          el('td', { class: 'mono cell-sub', text: formatIst(s.last_seen_at) }),
+          el('td', {}, s.is_current ? el('span', { class: 'badge badge-success', text: 'This device' }) : el('span', { class: 'cell-sub', text: 'Active' }))
+        )
+      );
+    }
+    tbl.appendChild(tbody);
+    wrap.appendChild(tbl);
+    enableMobileCards(wrap);
+    container.appendChild(wrap);
+    const sessFooter = sessPreview.hasMore
+      ? renderViewAllFooter({
+          total: sessPreview.total,
+          visibleCount: sessPreview.visible.length,
+          expanded: state.expandedLists.sessions,
+          label: 'sessions',
+          scrollTarget: $('sessionsTableContainer'),
+          onToggle: (next) => {
+            state.expandedLists.sessions = next;
+            renderSessionsTable();
+          },
+        })
+      : null;
+    if (sessFooter) container.appendChild(sessFooter);
+  }
+
+  async function loadSessions() {
     try {
       const res = await request('/api/auth/sessions');
-      const sessions = res.data.sessions || [];
-      const wrap = el('div', { class: 'table-wrap' });
-      const tbl = el('table');
-      tbl.appendChild(
-        el('thead', {}, el('tr', {}, ['Method', 'IP Address', 'Browser', 'Last Active (IST)', 'Status'].map((h) => el('th', { text: h }))))
-      );
-      const tbody = el('tbody');
-      for (const s of sessions) {
-        tbody.appendChild(
-          el(
-            'tr',
-            {},
-            el('td', {}, el('span', { class: 'badge badge-info', text: s.login_method.toUpperCase() })),
-            el('td', { class: 'mono cell-sub', text: s.ip_address || '—' }),
-            el('td', { class: 'cell-sub', text: (s.user_agent || 'Browser').slice(0, 64) }),
-            el('td', { class: 'mono cell-sub', text: formatIst(s.last_seen_at) }),
-            el('td', {}, s.is_current ? el('span', { class: 'badge badge-success', text: 'This device' }) : el('span', { class: 'cell-sub', text: 'Active' }))
-          )
-        );
-      }
-      tbl.appendChild(tbody);
-      wrap.appendChild(tbl);
-      container.appendChild(wrap);
+      state.sessions = res.data.sessions || [];
+      renderSessionsTable();
     } catch (err) {
       toast(err.message, 'danger');
     }
@@ -1730,13 +2097,9 @@
     bindTabGroup(
       [
         { tabId: 'tabLogin', panelId: 'panelLogin', key: 'login' },
-        { tabId: 'tabQrLogin', panelId: 'panelQrLogin', key: 'qr' },
         { tabId: 'tabRegister', panelId: 'panelRegister', key: 'register' },
       ],
-      (key) => {
-        if (key === 'qr') startQrChallenge();
-        else stopQrLoginLoop();
-      }
+      () => stopQrLoginLoop()
     );
 
     bindTabGroup(
@@ -1749,6 +2112,7 @@
         { tabId: 'dashTabSecurity', panelId: 'dashPanelSecurity', key: 'security' },
       ],
       (key) => {
+        setHomeSectionsHidden(key === 'wallet');
         if (key === 'wallet') loadWallet();
         if (key === 'svchistory' && window.SDCatalog) window.SDCatalog.loadServiceOrders();
         if (key === 'security') loadSessions();
@@ -1778,27 +2142,13 @@
         openNotificationsModal();
       });
     }
-    const recentAll = $('recentViewAllTop');
-    if (recentAll) {
-      recentAll.addEventListener('click', () => {
-        $('orderStatusFilter').value = '';
-        activateDashTab('orders');
-        setBottomNavActive('orders');
-        loadOrders(false);
-        $('dashPanelOrders').scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
-    }
     const heroSearch = $('heroSearchInput');
     if (heroSearch) {
-      let heroDeb = null;
       heroSearch.addEventListener('input', () => {
         const val = heroSearch.value;
         if (window.SDCatalog) window.SDCatalog.setSearchQuery(val);
         $('orderSearchInput').value = val;
-        clearTimeout(heroDeb);
-        heroDeb = setTimeout(() => {
-          loadOrders(false);
-        }, 260);
+        applyOrdersFilter();
       });
     }
 
@@ -1822,21 +2172,21 @@
           syncOrderFilterUI('');
           activateDashTab('orders');
           setBottomNavActive('orders');
-          loadOrders(false);
+          applyOrdersFilter();
           $('dashPanelOrders').scrollIntoView({ behavior: 'smooth', block: 'start' });
         } else if (action === 'proofs') {
           $('orderStatusFilter').value = 'GROUP_APPROVED';
           syncOrderFilterUI('GROUP_APPROVED');
           activateDashTab('orders');
           setBottomNavActive('orders');
-          loadOrders(false);
+          applyOrdersFilter();
           $('dashPanelOrders').scrollIntoView({ behavior: 'smooth', block: 'start' });
         } else if (action === 'pending') {
           $('orderStatusFilter').value = 'GROUP_PENDING';
           syncOrderFilterUI('GROUP_PENDING');
           activateDashTab('orders');
           setBottomNavActive('orders');
-          loadOrders(false);
+          applyOrdersFilter();
           $('dashPanelOrders').scrollIntoView({ behavior: 'smooth', block: 'start' });
         } else if (action === 'resets') {
           activateDashTab('resets');
@@ -1889,7 +2239,7 @@
         syncOrderFilterUI(nextVal);
         activateDashTab('orders');
         setBottomNavActive('orders');
-        loadOrders(false);
+        applyOrdersFilter();
         $('dashPanelOrders').scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
     });
@@ -1899,7 +2249,7 @@
         const statusVal = pill.getAttribute('data-order-filter-pill') || '';
         $('orderStatusFilter').value = statusVal;
         syncOrderFilterUI(statusVal);
-        loadOrders(false);
+        applyOrdersFilter();
       });
     });
 
@@ -1907,7 +2257,8 @@
       loadOrders(true);
       loadStatusSummary();
     });
-    $('qrRefreshBtn').addEventListener('click', () => startQrChallenge());
+    const qrRefBtn = $('qrRefreshBtn');
+    if (qrRefBtn) qrRefBtn.addEventListener('click', () => startQrChallenge());
 
     document.querySelectorAll('[data-topup-preset]').forEach((chip) => {
       chip.addEventListener('click', () => {
@@ -1952,14 +2303,12 @@
       }
     });
 
-    let searchDebounce = null;
     $('orderSearchInput').addEventListener('input', () => {
-      clearTimeout(searchDebounce);
-      searchDebounce = setTimeout(() => loadOrders(false), 260);
+      applyOrdersFilter();
     });
     $('orderStatusFilter').addEventListener('change', () => {
       syncOrderFilterUI();
-      loadOrders(false);
+      applyOrdersFilter();
     });
 
     // Auth forms
@@ -2066,17 +2415,60 @@
     $('panelRegister').addEventListener('submit', async (e) => {
       e.preventDefault();
       setBanner('registerBanner', '');
-      ['regName', 'regEmail', 'regPhone', 'regPassword'].forEach((id) => setFieldError(id, ''));
+      ['regName', 'regEmail', 'regPhone', 'regState', 'regCity', 'regPassword', 'regConfirmPassword'].forEach((id) =>
+        setFieldError(id, '')
+      );
+      const nameVal = $('regName').value.trim();
+      const emailVal = $('regEmail').value.trim();
+      const phoneVal = $('regPhone').value.trim();
+      const stateVal = $('regState').value.trim();
+      const cityVal = $('regCity').value.trim();
+      const passwordVal = $('regPassword').value;
+      const confirmVal = $('regConfirmPassword').value;
+      let hasErr = false;
+      if (nameVal.length < 2 || nameVal.length > 80) {
+        setFieldError('regName', 'Full name must be between 2 and 80 characters.');
+        hasErr = true;
+      }
+      if (!emailVal || emailVal.length > 160) {
+        setFieldError('regEmail', 'Enter a valid email address (max 160 characters).');
+        hasErr = true;
+      }
+      if (phoneVal.length > 13 || phoneVal.replace(/\D/g, '').length < 10) {
+        setFieldError('regPhone', 'Enter a valid 10-digit Indian mobile number.');
+        hasErr = true;
+      }
+      if (!stateVal) {
+        setFieldError('regState', 'Select your State or Union Territory.');
+        hasErr = true;
+      }
+      if (cityVal.length < 2 || cityVal.length > 80) {
+        setFieldError('regCity', 'City name must be between 2 and 80 characters.');
+        hasErr = true;
+      }
+      if (passwordVal.length < 8 || passwordVal.length > 128) {
+        setFieldError('regPassword', 'Password must be between 8 and 128 characters.');
+        hasErr = true;
+      }
+      if (confirmVal !== passwordVal) {
+        setFieldError('regConfirmPassword', 'Passwords do not match.');
+        hasErr = true;
+      }
+      if (hasErr) return;
+
       const btn = $('registerSubmitBtn');
       btn.disabled = true;
       try {
         const res = await request('/api/auth/register', {
           method: 'POST',
           body: {
-            name: $('regName').value.trim(),
-            email: $('regEmail').value.trim(),
-            phone: $('regPhone').value.trim(),
-            password: $('regPassword').value,
+            name: nameVal,
+            email: emailVal,
+            phone: phoneVal,
+            state: stateVal,
+            city: cityVal,
+            password: passwordVal,
+            confirm_password: confirmVal,
           },
         });
         setCsrfToken(res.data.csrf_token);
@@ -2085,7 +2477,15 @@
         toast('Account created successfully.', 'success');
         renderView();
       } catch (err) {
-        const fieldMap = { name: 'regName', email: 'regEmail', phone: 'regPhone', password: 'regPassword' };
+        const fieldMap = {
+          name: 'regName',
+          email: 'regEmail',
+          phone: 'regPhone',
+          state: 'regState',
+          city: 'regCity',
+          password: 'regPassword',
+          confirm_password: 'regConfirmPassword',
+        };
         if (err.field && fieldMap[err.field]) setFieldError(fieldMap[err.field], err.message);
         else setBanner('registerBanner', err.message);
       } finally {
@@ -2164,6 +2564,18 @@
       $('llPhotoMeta').textContent = 'Helps the face check pass. Clear plain background, max 15 MB selected (compressed automatically to ≤1.5 MB JPEG).';
     });
 
+    ['llModeManual', 'llModeApi'].forEach((id) => {
+      const radio = $(id);
+      if (radio) {
+        radio.addEventListener('change', () => {
+          if (radio.checked) {
+            state.selectedLlMode = radio.value === 'manual' ? 'manual' : 'api';
+            applyLlModeUi();
+          }
+        });
+      }
+    });
+
     $('newOrderForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       setBanner('newOrderBanner', '');
@@ -2179,9 +2591,11 @@
             password: $('llPassword').value.trim(),
             state: $('llState').value,
             photo: state.compressedPhotoDataUri || null,
+            mode: state.selectedLlMode,
           },
         });
         $('newOrderForm').reset();
+        applyLlModeUi();
         populateStatesDropdown();
         state.compressedPhotoDataUri = null;
         $('llPhotoPreview').hidden = true;

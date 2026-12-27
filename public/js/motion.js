@@ -185,6 +185,116 @@
     };
   }
 
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const boundPwForms = new WeakSet();
+
+  function buildEyeSvg(isVisible) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('width', '18');
+    svg.setAttribute('height', '18');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.9');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+
+    if (isVisible) {
+      const p = document.createElementNS(SVG_NS, 'path');
+      p.setAttribute('d', 'M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.4 0-10-7-10-7a18.4 18.4 0 0 1 5.06-5.94M9.9 4.24A10.4 10.4 0 0 1 12 4c6.4 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19M14.12 14.12a3 3 0 1 1-4.24-4.24M1 1l22 22');
+      svg.appendChild(p);
+    } else {
+      const p = document.createElementNS(SVG_NS, 'path');
+      p.setAttribute('d', 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z');
+      const c = document.createElementNS(SVG_NS, 'circle');
+      c.setAttribute('cx', '12');
+      c.setAttribute('cy', '12');
+      c.setAttribute('r', '3');
+      svg.appendChild(p);
+      svg.appendChild(c);
+    }
+    return svg;
+  }
+
+  function enhancePasswordFields(root = document) {
+    const inputs = Array.from(root.querySelectorAll('input[type="password"]'));
+    for (const input of inputs) {
+      if (!(input instanceof HTMLInputElement)) continue;
+      if (input.dataset.pwToggleInit === '1' || input.closest('.password-field')) continue;
+      const parent = input.parentNode;
+      if (!parent) continue;
+
+      input.dataset.pwToggleInit = '1';
+      const wrap = document.createElement('div');
+      wrap.className = 'password-field';
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'password-toggle';
+      btn.setAttribute('aria-label', 'Show password');
+      btn.setAttribute('aria-pressed', 'false');
+      btn.title = 'Show password';
+      if (input.id) btn.setAttribute('aria-controls', input.id);
+      btn.appendChild(buildEyeSvg(false));
+
+      const applyState = (show) => {
+        input.type = show ? 'text' : 'password';
+        btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+        const label = show ? 'Hide password' : 'Show password';
+        btn.setAttribute('aria-label', label);
+        btn.title = label;
+        btn.replaceChildren(buildEyeSvg(show));
+      };
+
+      btn.addEventListener('click', () => {
+        const show = input.type === 'password';
+        let start = null;
+        let end = null;
+        try {
+          start = input.selectionStart;
+          end = input.selectionEnd;
+        } catch {
+          // Ignore inputs that do not expose selection range.
+        }
+        applyState(show);
+        input.focus({ preventScroll: true });
+        if (typeof start === 'number' && typeof end === 'number') {
+          try {
+            input.setSelectionRange(start, end);
+          } catch {
+            // Safe ignore.
+          }
+        }
+      });
+
+      parent.insertBefore(wrap, input);
+      wrap.appendChild(input);
+      wrap.appendChild(btn);
+
+      // Security hygiene: re-mask revealed passwords on form submit or reset without stealing focus.
+      const form = input.form;
+      if (form && !boundPwForms.has(form)) {
+        boundPwForms.add(form);
+        const maskAll = () => {
+          form.querySelectorAll('.password-field').forEach((w) => {
+            const inp = w.querySelector('input');
+            const tb = w.querySelector('.password-toggle');
+            if (inp && tb && inp.type === 'text') {
+              inp.type = 'password';
+              tb.setAttribute('aria-pressed', 'false');
+              tb.setAttribute('aria-label', 'Show password');
+              tb.title = 'Show password';
+              tb.replaceChildren(buildEyeSvg(false));
+            }
+          });
+        };
+        form.addEventListener('submit', maskAll);
+        form.addEventListener('reset', maskAll);
+      }
+    }
+  }
+
   // Mark document motion-ready only when JS loads successfully.
   document.documentElement.classList.add('sd-motion-ready');
 
@@ -194,10 +304,12 @@
     staggerChildren,
     animateNumber,
     startCountdown,
+    enhancePasswordFields,
     prefersReduced,
   };
 
   document.addEventListener('DOMContentLoaded', () => {
+    enhancePasswordFields(document);
     initReveals(document);
     watchHiddenToggles();
   });

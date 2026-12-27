@@ -174,6 +174,7 @@ function createConfig(overrides = {}) {
       webhookMax: parseIntOrDefault(env.RATE_LIMIT_WEBHOOK_MAX, 60, 1),
       authMax: parseIntOrDefault(env.RATE_LIMIT_AUTH_MAX, 15, 1),
       authIdentifierMax: parseIntOrDefault(env.RATE_LIMIT_AUTH_IDENTIFIER_MAX, 8, 1),
+      registerMax: parseIntOrDefault(env.RATE_LIMIT_REGISTER_MAX, 5, 1),
       forgotMax: parseIntOrDefault(env.RATE_LIMIT_FORGOT_MAX, 5, 1),
       resetMax: parseIntOrDefault(env.RATE_LIMIT_RESET_MAX, 10, 1),
       qrChallengeMax: parseIntOrDefault(env.RATE_LIMIT_QR_CHALLENGE_MAX, 20, 1),
@@ -230,6 +231,10 @@ function createConfig(overrides = {}) {
         }
       }
       return out.join(', ');
+    })(),
+    supportWhatsappNumber: (() => {
+      const digits = String(env.SUPPORT_WHATSAPP_NUMBER || '918101683164').replace(/\D/g, '');
+      return /^[1-9]\d{9,14}$/.test(digits) ? digits : '';
     })(),
     adminName: (env.ADMIN_NAME || 'Site Admin').trim(),
     adminEmail: (env.ADMIN_EMAIL || 'admin@example.local').trim().toLowerCase(),

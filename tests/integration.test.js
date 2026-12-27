@@ -447,6 +447,38 @@ test('Tiered rate limiting emits X-RateLimit-* headers and blocks bursts with HT
   }
 });
 
+test('Registration endpoint enforces dedicated 15-min IP rate limit (429 + Retry-After) and length limits', async () => {
+  const srv = await createTestServer({
+    ENABLE_RATE_LIMIT_IN_TEST: '1',
+    RATE_LIMIT_GLOBAL_MAX: '50',
+    RATE_LIMIT_AUTH_MAX: '50',
+    RATE_LIMIT_REGISTER_MAX: '2',
+  });
+  try {
+    const c = srv.client();
+    const overLen = await c.req('/api/auth/register', {
+      method: 'POST',
+      body: { name: 'X'.repeat(90), email: 'a@test.local', phone: '9876500010', password: 'Password123!' },
+    });
+    assert.equal(overLen.status, 422);
+
+    const r1 = await c.req('/api/auth/register', {
+      method: 'POST',
+      body: { name: 'Reg One', email: 'reg1@test.local', phone: '9876500011', state: 'Delhi', city: 'New Delhi', password: 'Password123!', confirm_password: 'Password123!' },
+    });
+    assert.equal(r1.status, 201);
+
+    const r2 = await c.req('/api/auth/register', {
+      method: 'POST',
+      body: { name: 'Reg Two', email: 'reg2@test.local', phone: '9876500012', state: 'Bihar', city: 'Patna', password: 'Password123!', confirm_password: 'Password123!' },
+    });
+    assert.equal(r2.status, 429);
+    assert.ok(Number(r2.headers.get('retry-after')) >= 1);
+  } finally {
+    await srv.close();
+  }
+});
+
 test('PayFlow UPI Gateway adapter creates orders and signed HMAC-SHA256 webhooks credit wallet idempotently', async () => {
   const http = require('node:http');
   const crypto = require('node:crypto');
