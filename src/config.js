@@ -241,6 +241,7 @@ function createConfig(overrides = {}) {
     adminPhone: (env.ADMIN_PHONE || '9000000000').trim(),
     adminPassword: env.ADMIN_PASSWORD || '',
     disableBackgroundPoll: env.DISABLE_BACKGROUND_POLL === '1',
+    orderRetentionDays: Math.min(365, parseIntOrDefault(env.ORDER_RETENTION_DAYS, 7, 0)),
     cookieSecure: isProd || baseUrl.startsWith('https://'),
   });
 }

@@ -38,9 +38,25 @@ function main() {
   let cleanupTimer = null;
   let stopCatalogSync = null;
   if (!config.disableBackgroundPoll) {
-    // Run an initial status/proof sync 5s after startup so PROCESSING/COMPLETED orders update promptly.
+    let lastRetentionRunMs = 0;
+    const runRetentionSweep = () => {
+      try {
+        const res = orderService.purgeExpiredOrderData(config.orderRetentionDays);
+        if (res && !res.disabled && (res.deletedOrders || res.deletedServiceOrders || res.deletedFiles || res.deletedCsvRows)) {
+          console.log(
+            `[retention] Purged >${res.days}d orders: ll=${res.deletedOrders}, svc=${res.deletedServiceOrders}, resets=${res.deletedResets}, audit=${res.deletedServiceAudit}, csv=${res.deletedCsvRows}, files=${res.deletedFiles}`
+          );
+        }
+        lastRetentionRunMs = Date.now();
+      } catch (err) {
+        console.error('[retention] Sweep error:', err?.message || err);
+      }
+    };
+
+    // Run an initial status/proof sync + 7-day retention purge 5s after startup.
     startupPollTimer = setTimeout(() => {
       orderService.pollAllActiveOrders().catch(() => {});
+      runRetentionSweep();
     }, 5000);
     if (typeof startupPollTimer.unref === 'function') startupPollTimer.unref();
 
@@ -53,7 +69,10 @@ function main() {
       qrLogin.cleanupExpired();
       auth.cleanupExpiredSessions();
       cleanupExpiredResetTokens(db);
-      orderService.cleanupExpiredPhotos(7);
+      orderService.cleanupExpiredPhotos(config.orderRetentionDays || 7);
+      if (Date.now() - lastRetentionRunMs >= 15 * 60 * 1000) {
+        runRetentionSweep();
+      }
       try {
         const whCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
         db.prepare('DELETE FROM webhook_events WHERE created_at < ?').run(whCutoff);

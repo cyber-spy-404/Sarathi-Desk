@@ -125,6 +125,229 @@ function createOrderService(db, config, primeApi, walletService = null, payflow 
     }
     return Buffer.from(`\uFEFF${MANUAL_LL_CSV_HEADER}\r\n`, 'utf8');
   }
+
+  function parseIstCsvTimestampMs(rowLine) {
+    // Matches en-IN format: "DD/MM/YYYY, HH:MM:SS" or DD/MM/YYYY ...
+    const m = /^"?(\d{2})\/(\d{2})\/(\d{4}),?\s+(\d{2}):(\d{2}):(\d{2})"?/.exec(String(rowLine || '').trim());
+    if (!m) return null;
+    const dd = Number.parseInt(m[1], 10);
+    const mm = Number.parseInt(m[2], 10);
+    const yyyy = Number.parseInt(m[3], 10);
+    const hh = Number.parseInt(m[4], 10);
+    const mi = Number.parseInt(m[5], 10);
+    const ss = Number.parseInt(m[6], 10);
+    return Date.UTC(yyyy, mm - 1, dd, hh, mi, ss) - 5.5 * 60 * 60 * 1000;
+  }
+
+  function pruneManualLlCsv({ cutoffMs, deletedOrderCodes }) {
+    const csvPath = getManualLlCsvPath();
+    if (!fs.existsSync(csvPath)) return 0;
+    const raw = fs.readFileSync(csvPath, 'utf8').replace(/^\uFEFF/, '');
+    const lines = raw.split(/\r?\n/).filter((l) => l.length > 0);
+    if (lines.length <= 1) return 0;
+
+    const kept = [];
+    let removed = 0;
+    for (const line of lines.slice(1)) {
+      const tsMs = parseIstCsvTimestampMs(line);
+      const isExpiredTs = tsMs !== null && tsMs < cutoffMs;
+      let isDeletedCode = false;
+      if (deletedOrderCodes && deletedOrderCodes.size > 0) {
+        const parts = line.split(',');
+        const rawCode = parts[0]?.startsWith('"') ? parts[2] : parts[1];
+        const code = String(rawCode || '').replace(/^"|"$/g, '').trim();
+        if (code && deletedOrderCodes.has(code)) isDeletedCode = true;
+      }
+      if (isExpiredTs || isDeletedCode) {
+        removed += 1;
+      } else {
+        kept.push(line);
+      }
+    }
+    if (removed > 0) {
+      const csvText = kept.length
+        ? `\uFEFF${MANUAL_LL_CSV_HEADER}\r\n${kept.join('\r\n')}\r\n`
+        : `\uFEFF${MANUAL_LL_CSV_HEADER}\r\n`;
+      const tmpPath = `${csvPath}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+      fs.writeFileSync(tmpPath, Buffer.from(csvText, 'utf8'), { mode: 0o600 });
+      fs.renameSync(tmpPath, csvPath);
+    }
+    return removed;
+  }
+
+  /**
+   * Permanently deletes settled order records, PII, uploaded/result files, audit logs,
+   * mock orders, and CSV rows older than maxAgeDays (default 7).
+   * Preserves users, wallet_balance_inr, and wallet_transactions so accounting stays exact.
+   * Leaves active unfulfilled orders (PENDING / PROCESSING / PAYMENT_SUBMITTED / SUBMISSION_FAILED) intact.
+   */
+  function purgeExpiredOrderData(maxAgeDays = config.orderRetentionDays ?? 7) {
+    const days = Number(maxAgeDays);
+    if (!Number.isFinite(days) || days <= 0) {
+      return { disabled: true, deletedOrders: 0, deletedServiceOrders: 0, deletedResets: 0, deletedServiceAudit: 0, deletedMockOrders: 0, deletedCsvRows: 0, deletedFiles: 0, skippedActiveOrders: 0, skippedActiveServiceOrders: 0 };
+    }
+    const cutoffMs = Date.now() - days * 24 * 60 * 60 * 1000;
+    const cutoffIso = new Date(cutoffMs).toISOString();
+    const serviceFilesDir = path.join(config.dataDir, 'service_files');
+
+    const filesToUnlink = [];
+    const deletedOrderCodes = new Set();
+    let deletedOrders = 0;
+    let deletedServiceOrders = 0;
+    let deletedResets = 0;
+    let deletedServiceAudit = 0;
+    let deletedMockOrders = 0;
+    let skippedActiveOrders = 0;
+    let skippedActiveServiceOrders = 0;
+
+    runInTransaction(db, () => {
+      const oldLlRows = db
+        .prepare(
+          `SELECT id, order_code, photo_path, screenshot_path FROM orders
+           WHERE order_status IN ('AWAITING_PAYMENT', 'PAYMENT_REJECTED', 'COMPLETED', 'REJECTED', 'CANCELLED')
+             AND updated_at < ?`
+        )
+        .all(cutoffIso);
+
+      for (const r of oldLlRows) {
+        if (r.order_code) deletedOrderCodes.add(r.order_code);
+        if (r.photo_path) filesToUnlink.push({ dir: config.uploadsDir, name: r.photo_path });
+        if (r.screenshot_path) filesToUnlink.push({ dir: config.screenshotsDir, name: r.screenshot_path });
+      }
+      if (oldLlRows.length > 0) {
+        const delLl = db.prepare(
+          `DELETE FROM orders
+           WHERE order_status IN ('AWAITING_PAYMENT', 'PAYMENT_REJECTED', 'COMPLETED', 'REJECTED', 'CANCELLED')
+             AND updated_at < ?`
+        ).run(cutoffIso);
+        deletedOrders = Number(delLl.changes || 0);
+      }
+
+      const delResets = db
+        .prepare(
+          `DELETE FROM password_reset_orders
+           WHERE status IN ('AWAITING_PAYMENT', 'PAYMENT_REJECTED', 'SENT', 'REJECTED')
+             AND updated_at < ?`
+        )
+        .run(cutoffIso);
+      deletedResets = Number(delResets.changes || 0);
+
+      const oldSvcRows = db
+        .prepare(
+          `SELECT id, order_code, file_path, response_json FROM service_orders
+           WHERE status IN ('SUCCESS', 'FAILED', 'REFUNDED')
+             AND updated_at < ?`
+        )
+        .all(cutoffIso);
+
+      for (const r of oldSvcRows) {
+        if (r.order_code) deletedOrderCodes.add(r.order_code);
+        if (r.file_path) filesToUnlink.push({ dir: serviceFilesDir, name: r.file_path });
+        if (r.response_json) {
+          try {
+            const parsed = JSON.parse(r.response_json);
+            if (parsed && typeof parsed.preview_file_path === 'string' && parsed.preview_file_path) {
+              filesToUnlink.push({ dir: serviceFilesDir, name: parsed.preview_file_path });
+            }
+          } catch {
+            // Ignore unparseable JSON summary.
+          }
+        }
+      }
+      if (oldSvcRows.length > 0) {
+        const delSvc = db.prepare(
+          `DELETE FROM service_orders
+           WHERE status IN ('SUCCESS', 'FAILED', 'REFUNDED')
+             AND updated_at < ?`
+        ).run(cutoffIso);
+        deletedServiceOrders = Number(delSvc.changes || 0);
+      }
+
+      deletedServiceAudit = Number(
+        db.prepare('DELETE FROM service_audit_logs WHERE created_at < ?').run(cutoffIso).changes || 0
+      );
+      deletedMockOrders = Number(
+        db.prepare('DELETE FROM mock_primeapi_orders WHERE created_at < ?').run(cutoffIso).changes || 0
+      );
+
+      skippedActiveOrders = Number(
+        db
+          .prepare(
+            `SELECT COUNT(*) AS cnt FROM orders
+             WHERE order_status NOT IN ('AWAITING_PAYMENT', 'PAYMENT_REJECTED', 'COMPLETED', 'REJECTED', 'CANCELLED')
+               AND updated_at < ?`
+          )
+          .get(cutoffIso)?.cnt || 0
+      );
+      skippedActiveServiceOrders = Number(
+        db
+          .prepare(
+            `SELECT COUNT(*) AS cnt FROM service_orders
+             WHERE status NOT IN ('SUCCESS', 'FAILED', 'REFUNDED')
+               AND updated_at < ?`
+          )
+          .get(cutoffIso)?.cnt || 0
+      );
+    });
+
+    // Unlink disk artifacts ONLY after DB transaction commits (strict path-traversal guard).
+    let deletedFiles = 0;
+    for (const f of filesToUnlink) {
+      const safePath = resolveSafeFilePath(f.dir, f.name);
+      if (!safePath) continue;
+      try {
+        fs.unlinkSync(safePath);
+        deletedFiles += 1;
+      } catch {
+        // Ignore already removed file.
+      }
+    }
+
+    let deletedCsvRows = 0;
+    try {
+      deletedCsvRows = pruneManualLlCsv({ cutoffMs, deletedOrderCodes });
+    } catch (err) {
+      console.error('[retention] Failed to prune manual LL CSV:', err?.message || err);
+    }
+
+    const totalRemoved =
+      deletedOrders + deletedServiceOrders + deletedResets + deletedServiceAudit + deletedMockOrders + deletedCsvRows;
+    if (totalRemoved > 0) {
+      logAudit(db, {
+        actorUserId: null,
+        action: 'system.orders_retention_purged',
+        entityType: 'retention',
+        entityId: `${days}d`,
+        ip: 'system',
+        metadata: {
+          days,
+          deletedOrders,
+          deletedServiceOrders,
+          deletedResets,
+          deletedServiceAudit,
+          deletedMockOrders,
+          deletedCsvRows,
+          deletedFiles,
+          skippedActiveOrders,
+          skippedActiveServiceOrders,
+        },
+      });
+    }
+
+    return {
+      disabled: false,
+      days,
+      deletedOrders,
+      deletedServiceOrders,
+      deletedResets,
+      deletedServiceAudit,
+      deletedMockOrders,
+      deletedCsvRows,
+      deletedFiles,
+      skippedActiveOrders,
+      skippedActiveServiceOrders,
+    };
+  }
   function notifyPaymentApproval({ typeLabel, refCode, amountInr, utr = null, userId = null, reason = null }) {
     if (!mailer || !mailer.enabled || !config.paymentApprovalEmail) return;
     let userName = null;
@@ -2010,6 +2233,7 @@ function createOrderService(db, config, primeApi, walletService = null, payflow 
     refreshOrderStatus,
     pollAllActiveOrders,
     cleanupExpiredPhotos,
+    purgeExpiredOrderData,
     getOrFetchScreenshot,
     createPasswordResetRequest,
     submitPasswordResetUtr,
