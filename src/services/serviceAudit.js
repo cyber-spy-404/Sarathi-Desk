@@ -106,8 +106,9 @@ function queryServiceAudit(db, opts = {}) {
     params.push(opts.status.toUpperCase());
   }
   if (opts.q && String(opts.q).trim()) {
-    const like = `%${String(opts.q).trim().slice(0, 80)}%`;
-    conds.push('(sa.service_slug LIKE ? OR sa.order_code LIKE ? OR sa.summary_safe LIKE ?)');
+    const escaped = String(opts.q).trim().slice(0, 80).replace(/[\\%_]/g, '\\$&');
+    const like = `%${escaped}%`;
+    conds.push("(sa.service_slug LIKE ? ESCAPE '\\' OR sa.order_code LIKE ? ESCAPE '\\' OR sa.summary_safe LIKE ? ESCAPE '\\')");
     params.push(like, like, like);
   }
 

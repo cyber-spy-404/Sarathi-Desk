@@ -88,8 +88,9 @@ function createApp(config, db) {
     createPayflowWebhookRouter({ db, config, payflow, walletService, orderService, mailer })
   );
 
-  // Tight JSON body limit on unauthenticated auth endpoints to block memory/CPU exhaustion DoS.
-  app.use(['/api/auth', '/api/admin-auth'], express.json({ limit: '32kb' }));
+  // Tight JSON body limits on endpoints that never accept file uploads (memory/DoS defense).
+  app.use(['/api/auth', '/api/admin-auth', '/api/wallet'], express.json({ limit: '32kb' }));
+  app.use('/api/mail-relay', express.json({ limit: '64kb' }));
   // Compressed base64 photo upload up to 5 MB raw (~6.7 MB base64).
   app.use(express.json({ limit: '8mb' }));
   app.use(express.urlencoded({ extended: false, limit: '256kb' }));

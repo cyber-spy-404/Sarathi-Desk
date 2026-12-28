@@ -246,8 +246,21 @@ function getLocalRev(db) {
   return Number(row?.value || 0);
 }
 
+const SEQUENCE_MAX_SQL = Object.freeze({
+  users: 'SELECT COALESCE(MAX(id), 0) AS max_id FROM users',
+  wallet_topups: 'SELECT COALESCE(MAX(id), 0) AS max_id FROM wallet_topups',
+  wallet_transactions: 'SELECT COALESCE(MAX(id), 0) AS max_id FROM wallet_transactions',
+  orders: 'SELECT COALESCE(MAX(id), 0) AS max_id FROM orders',
+  password_reset_orders: 'SELECT COALESCE(MAX(id), 0) AS max_id FROM password_reset_orders',
+  service_orders: 'SELECT COALESCE(MAX(id), 0) AS max_id FROM service_orders',
+});
+
 function resetSqliteSequence(db, tableName) {
-  const maxRow = db.prepare(`SELECT COALESCE(MAX(id), 0) AS max_id FROM ${tableName}`).get();
+  const maxSql = Object.prototype.hasOwnProperty.call(SEQUENCE_MAX_SQL, tableName)
+    ? SEQUENCE_MAX_SQL[tableName]
+    : null;
+  if (!maxSql) throw new Error(`Unsupported sequence table: ${String(tableName)}`);
+  const maxRow = db.prepare(maxSql).get();
   const maxId = Number(maxRow?.max_id || 0);
   const exists = db.prepare('SELECT 1 FROM sqlite_sequence WHERE name = ? LIMIT 1').get(tableName);
   if (exists) {

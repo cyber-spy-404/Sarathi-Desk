@@ -72,34 +72,83 @@ function createAntiTamperMiddleware(config) {
 }
 
 const DANGEROUS_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const MAX_BODY_DEPTH = 16;
+const MAX_BODY_KEYS = 2000;
 
-function containsDangerousKey(obj, depth = 0, counter = { n: 0 }) {
-  if (!obj || typeof obj !== 'object' || depth > 6) return false;
-  const keys = Object.keys(obj);
-  for (const k of keys) {
-    counter.n += 1;
-    if (counter.n > 200) return false;
-    if (DANGEROUS_PROTO_KEYS.has(k)) return true;
-    const v = obj[k];
-    if (v && typeof v === 'object' && containsDangerousKey(v, depth + 1, counter)) {
-      return true;
+function inspectRequestBody(root) {
+  if (!root || typeof root !== 'object') return null;
+  const seen = new WeakSet();
+  const stack = [{ obj: root, depth: 0 }];
+  let keyCount = 0;
+
+  while (stack.length > 0) {
+    const { obj, depth } = stack.pop();
+    if (seen.has(obj)) continue;
+    seen.add(obj);
+    if (depth > MAX_BODY_DEPTH) return 'limit';
+
+    if (Array.isArray(obj)) {
+      for (let i = 0; i < obj.length; i += 1) {
+        keyCount += 1;
+        if (keyCount > MAX_BODY_KEYS) return 'limit';
+        const v = obj[i];
+        if (v && typeof v === 'object') {
+          stack.push({ obj: v, depth: depth + 1 });
+        }
+      }
+      continue;
+    }
+
+    const keys = Object.keys(obj);
+    for (let i = 0; i < keys.length; i += 1) {
+      const k = keys[i];
+      keyCount += 1;
+      if (keyCount > MAX_BODY_KEYS) return 'limit';
+      if (DANGEROUS_PROTO_KEYS.has(k)) return 'proto';
+      const v = obj[k];
+      if (v && typeof v === 'object') {
+        stack.push({ obj: v, depth: depth + 1 });
+      }
     }
   }
-  return false;
+  return null;
 }
 
 /**
- * Rejects JSON bodies carrying __proto__, constructor, or prototype own-keys (prototype pollution guard).
+ * Rejects JSON bodies carrying __proto__, constructor, or prototype own-keys (fail-closed prototype pollution guard).
  */
 function rejectPrototypePollution(req, res, next) {
-  if (req.body && typeof req.body === 'object' && containsDangerousKey(req.body)) {
-    return res.status(400).json({
-      status: false,
-      code: 400,
-      error: 'Forbidden property key in request body.',
-    });
+  if (req.body && typeof req.body === 'object') {
+    const violation = inspectRequestBody(req.body);
+    if (violation === 'proto') {
+      return res.status(400).json({
+        status: false,
+        code: 400,
+        error: 'Forbidden property key in request body.',
+      });
+    }
+    if (violation === 'limit') {
+      return res.status(400).json({
+        status: false,
+        code: 400,
+        error: 'Request body is too complex or deeply nested.',
+      });
+    }
   }
   return next();
+}
+
+/**
+ * Strips CR/LF, quotes, path separators, and unsafe characters from Content-Disposition filenames.
+ */
+function sanitizeDownloadFilename(raw, fallback = 'download.bin') {
+  const cleaned = String(raw || '')
+    .replace(/[\r\n\0"/\\]+/g, '_')
+    .replace(/\.{2,}/g, '_')
+    .replace(/[^A-Za-z0-9._-]+/g, '_')
+    .replace(/^[._]+/, '')
+    .slice(0, 120);
+  return cleaned || fallback;
 }
 
 /**
@@ -113,4 +162,9 @@ function parsePositiveIntId(raw) {
   return n;
 }
 
-module.exports = { createAntiTamperMiddleware, rejectPrototypePollution, parsePositiveIntId };
+module.exports = {
+  createAntiTamperMiddleware,
+  rejectPrototypePollution,
+  parsePositiveIntId,
+  sanitizeDownloadFilename,
+};

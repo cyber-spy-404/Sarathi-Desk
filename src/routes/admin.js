@@ -17,7 +17,7 @@ const { CATALOG_BY_SLUG } = require('../data/primeapiCatalog');
 const { parseStrictMoney, validateSettingsInput, getIstDateString } = require('../validators');
 const { logAudit } = require('../services/audit');
 const { createRateLimiter } = require('../middleware/rateLimit');
-const { parsePositiveIntId } = require('../middleware/security');
+const { parsePositiveIntId, sanitizeDownloadFilename } = require('../middleware/security');
 const { createResetOrigin, issuePasswordResetToken } = require('../services/passwordReset');
 const { logServiceAudit, queryServiceAudit, getServiceAuditSummary } = require('../services/serviceAudit');
 
@@ -135,10 +135,27 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
     });
   });
 
+  const ADMIN_ORDER_STATUS_ALLOWLIST = new Set([
+    'AWAITING_PAYMENT',
+    'PAYMENT_SUBMITTED',
+    'PAYMENT_REJECTED',
+    'SUBMITTING',
+    'SUBMISSION_FAILED',
+    'PENDING',
+    'PROCESSING',
+    'COMPLETED',
+    'REJECTED',
+    'CANCELLED',
+  ]);
+
   // All orders (search/filter/queue).
   router.get('/orders', (req, res) => {
-    const q = String(req.query.q || '').trim();
+    const q = String(req.query.q || '').trim().slice(0, 80);
     const st = String(req.query.status || '').trim().toUpperCase();
+
+    if (st && !ADMIN_ORDER_STATUS_ALLOWLIST.has(st)) {
+      return res.json({ status: true, data: { orders: [] } });
+    }
 
     let sql = `SELECT o.*, u.name AS user_name, u.email AS user_email, u.phone AS user_phone
                FROM orders o JOIN users u ON u.id = o.user_id WHERE 1=1`;
@@ -149,9 +166,10 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
       params.push(st);
     }
     if (q) {
-      const like = `%${q}%`;
+      const escaped = q.replace(/[\\%_]/g, '\\$&');
+      const like = `%${escaped}%`;
       sql +=
-        ' AND (o.order_code LIKE ? OR o.application_id LIKE ? OR o.utr LIKE ? OR o.primeapi_order_id LIKE ? OR u.name LIKE ? OR u.email LIKE ? OR u.phone LIKE ?)';
+        " AND (o.order_code LIKE ? ESCAPE '\\' OR o.application_id LIKE ? ESCAPE '\\' OR o.utr LIKE ? ESCAPE '\\' OR o.primeapi_order_id LIKE ? ESCAPE '\\' OR u.name LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\' OR u.phone LIKE ? ESCAPE '\\')";
       params.push(like, like, like, like, like, like, like);
     }
     sql += ' ORDER BY o.created_at DESC LIMIT 300';
@@ -204,10 +222,17 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
     }
     const allowedImgMimes = new Set(['image/jpeg', 'image/png']);
     const isSafeMime = allowedImgMimes.has(row.photo_mime);
+    const safeFilename = sanitizeDownloadFilename(`${row.order_code}-photo`, 'order-photo.bin');
+    const disp = isSafeMime ? 'inline' : 'attachment';
     res.setHeader('Content-Type', isSafeMime ? row.photo_mime : 'application/octet-stream');
-    res.setHeader('Content-Disposition', `${isSafeMime ? 'inline' : 'attachment'}; filename="${row.order_code}-photo"`);
+    res.setHeader('Content-Disposition', `${disp}; filename="${safeFilename}"`);
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'private, max-age=120');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Vary', 'Cookie');
+    res.setHeader(
+      'Content-Security-Policy',
+      isSafeMime ? "default-src 'none'; img-src 'self'" : "default-src 'none'; sandbox"
+    );
     return res.send(photoBuf);
   });
 

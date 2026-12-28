@@ -4,7 +4,7 @@ const express = require('express');
 const { validateLlOrderInput, validateUtr } = require('../validators');
 const { generateQrDataUrl } = require('../qr');
 const { createRateLimiter } = require('../middleware/rateLimit');
-const { parsePositiveIntId } = require('../middleware/security');
+const { parsePositiveIntId, sanitizeDownloadFilename } = require('../middleware/security');
 const { prepareCached } = require('../db');
 
 function createOrdersRouter({ db, config, auth, orderService }) {
@@ -245,7 +245,7 @@ function createOrdersRouter({ db, config, auth, orderService }) {
   });
 
   // Signed payment receipt QR for verified payments.
-  router.get('/:id/receipt', async (req, res) => {
+  router.get('/:id/receipt', downloadLimit, async (req, res) => {
     const orderId = parsePositiveIntId(req.params.id);
     if (!orderId) return res.status(400).json({ status: false, code: 400, error: 'Invalid order ID.' });
     const row = db
@@ -260,8 +260,8 @@ function createOrdersRouter({ db, config, auth, orderService }) {
     return res.json({ status: true, data: { ...receipt, qr_data_url: qrDataUrl } });
   });
 
-  // Manual status refresh (enforces 2-minute PrimeAPI cooldown).
-  router.post('/:id/refresh-status', auth.requireCsrf, async (req, res) => {
+  // Manual status refresh (enforces 2-minute PrimeAPI cooldown + write rate limit).
+  router.post('/:id/refresh-status', auth.requireCsrf, orderWriteLimit, async (req, res) => {
     const orderId = parsePositiveIntId(req.params.id);
     if (!orderId) return res.status(400).json({ status: false, code: 400, error: 'Invalid order ID.' });
     const row = db
@@ -317,11 +317,21 @@ function createOrdersRouter({ db, config, auth, orderService }) {
 
     const SAFE_INLINE_MIMES = new Set(['application/pdf', 'image/jpeg', 'image/png']);
     const isSafeMime = SAFE_INLINE_MIMES.has(result.mimeType);
+    const safeFilename = sanitizeDownloadFilename(result.filename, 'order-proof.bin');
+    const disposition = !isSafeMime || req.query.download === '1' ? 'attachment' : 'inline';
     res.setHeader('Content-Type', isSafeMime ? result.mimeType : 'application/octet-stream');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'private, max-age=300');
-    const disposition = !isSafeMime || req.query.download === '1' ? 'attachment' : 'inline';
-    res.setHeader('Content-Disposition', `${disposition}; filename="${result.filename}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Vary', 'Cookie');
+    res.setHeader(
+      'Content-Security-Policy',
+      disposition === 'attachment'
+        ? "default-src 'none'; sandbox"
+        : result.mimeType === 'application/pdf'
+          ? "default-src 'none'; object-src 'self'; frame-ancestors 'none'"
+          : "default-src 'none'; img-src 'self'"
+    );
+    res.setHeader('Content-Disposition', `${disposition}; filename="${safeFilename}"`);
     return res.send(result.buffer);
   });
 

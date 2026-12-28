@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const express = require('express');
 const { createRateLimiter } = require('../middleware/rateLimit');
-const { parsePositiveIntId } = require('../middleware/security');
+const { parsePositiveIntId, sanitizeDownloadFilename } = require('../middleware/security');
 const { negotiateEncoding } = require('../middleware/compress');
 const { prepareCached } = require('../db');
 const { logServiceAudit, queryServiceAudit, getServiceAuditSummary } = require('../services/serviceAudit');
@@ -204,11 +204,21 @@ function createServicesRouter({ db, config, auth, catalogService }) {
     });
     const SAFE_INLINE_MIMES = new Set(['application/pdf', 'image/jpeg', 'image/png']);
     const isSafeMime = SAFE_INLINE_MIMES.has(row.file_mime);
+    const safeFilename = sanitizeDownloadFilename(`${row.order_code}${row.file_ext || '.bin'}`, 'service-file.bin');
+    const disp = !isSafeMime || req.query.download === '1' ? 'attachment' : 'inline';
     res.setHeader('Content-Type', isSafeMime ? row.file_mime : 'application/octet-stream');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'private, max-age=300');
-    const disp = !isSafeMime || req.query.download === '1' ? 'attachment' : 'inline';
-    res.setHeader('Content-Disposition', `${disp}; filename="${row.order_code}${row.file_ext || '.bin'}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Vary', 'Cookie');
+    res.setHeader(
+      'Content-Security-Policy',
+      disp === 'attachment'
+        ? "default-src 'none'; sandbox"
+        : row.file_mime === 'application/pdf'
+          ? "default-src 'none'; object-src 'self'; frame-ancestors 'none'"
+          : "default-src 'none'; img-src 'self'"
+    );
+    res.setHeader('Content-Disposition', `${disp}; filename="${safeFilename}"`);
     return res.send(fileBuf);
   });
 

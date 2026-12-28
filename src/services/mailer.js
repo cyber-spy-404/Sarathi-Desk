@@ -425,14 +425,26 @@ function createMailer(config, { mailQueue = null } = {}) {
   }
 
   async function sendPasswordResetEmail({ to, name, resetUrl, ttlMinutes = 15 }) {
+    let validResetUrl = '';
+    try {
+      const parsed = new URL(String(resetUrl || ''));
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        validResetUrl = parsed.toString();
+      }
+    } catch {
+      validResetUrl = '';
+    }
+    if (!validResetUrl) {
+      return { ok: false, error: 'Invalid password reset URL.' };
+    }
     const safeName = escapeHtml(name || 'there');
-    const safeUrl = escapeHtml(resetUrl);
+    const safeUrl = escapeHtml(validResetUrl);
     const text = [
       `Hello ${name || 'there'},`,
       '',
       'We received a request to reset your SarathiDesk password.',
       `Open this single-use link within ${ttlMinutes} minutes to set a new password:`,
-      resetUrl,
+      validResetUrl,
       '',
       'If you did not request this, you can safely ignore this email.',
     ].join('\n');

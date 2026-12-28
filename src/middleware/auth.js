@@ -50,6 +50,13 @@ function createAuthMiddleware(db, config) {
   }
 
   function createSession(res, req, userId, loginMethod = 'password') {
+    // Rotate cleanly: revoke any prior session row held by this browser cookie so stale sessions cannot linger.
+    const priorCookies = req && req.headers ? parseCookies(req.headers.cookie) : null;
+    const priorToken = priorCookies ? priorCookies[SESSION_COOKIE] : null;
+    if (priorToken) {
+      db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256Hex(priorToken));
+    }
+
     const token = randomToken(32);
     const csrfToken = randomToken(24);
     const tokenHash = sha256Hex(token);
