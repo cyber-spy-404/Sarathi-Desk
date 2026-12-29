@@ -554,12 +554,40 @@
     );
   }
 
+  function renderLiveProgress({ label = 'Processing live…', compact = false } = {}) {
+    return el(
+      'div',
+      {
+        class: compact ? 'live-progress is-compact' : 'live-progress',
+        role: 'status',
+        'aria-live': 'polite',
+      },
+      el(
+        'div',
+        { class: 'live-progress-head' },
+        el('span', { class: 'live-dot', 'aria-hidden': 'true' }),
+        el('span', { text: label })
+      ),
+      el(
+        'div',
+        {
+          class: 'live-progress-track',
+          role: 'progressbar',
+          'aria-label': label,
+          'aria-valuetext': 'Processing automatically',
+        },
+        el('span', { class: 'live-progress-bar', 'aria-hidden': 'true' })
+      )
+    );
+  }
+
   window.SDUi = {
     el,
     clear,
     formatInr,
     formatIst,
     statusBadge,
+    renderLiveProgress,
     renderInputChips,
     classifyRemark,
     renderRemarkBox,

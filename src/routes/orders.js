@@ -261,13 +261,21 @@ function createOrdersRouter({ db, config, auth, orderService }) {
   });
 
   // Manual status refresh (enforces 2-minute PrimeAPI cooldown + write rate limit).
+  // Orders already in PROCESSING are polled automatically in the background; block manual user clicks.
   router.post('/:id/refresh-status', auth.requireCsrf, orderWriteLimit, async (req, res) => {
     const orderId = parsePositiveIntId(req.params.id);
     if (!orderId) return res.status(400).json({ status: false, code: 400, error: 'Invalid order ID.' });
     const row = db
-      .prepare('SELECT id FROM orders WHERE id = ? AND user_id = ? LIMIT 1')
+      .prepare('SELECT id, order_status FROM orders WHERE id = ? AND user_id = ? LIMIT 1')
       .get(orderId, req.user.id);
     if (!row) return res.status(404).json({ status: false, code: 404, error: 'Order not found.' });
+    if (row.order_status === 'PROCESSING') {
+      return res.status(409).json({
+        status: false,
+        code: 409,
+        error: 'This order is processing automatically in the background. Live progress updates automatically.',
+      });
+    }
     const result = await orderService.refreshOrderStatus(orderId, { force: false });
     if (!result.ok) {
       return res.status(result.code || 400).json({ status: false, code: result.code || 400, error: result.error });

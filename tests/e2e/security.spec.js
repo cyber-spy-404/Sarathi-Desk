@@ -366,6 +366,26 @@ test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
     await expect(pageA.locator('#svcLlState option').first()).toHaveText('Select state');
     await expect(pageA.locator('#svcContent')).not.toContainText('Manual Exam');
     await expect(pageA.locator('#svcContent')).not.toContainText('Automatic (API Exam)');
+
+    // Move order #1 into PROCESSING via admin and confirm live progress bar renders without Check Status button
+    const procRes = await pageAdm.evaluate(async () => {
+      const me = await fetch('/api/auth/me').then((r) => r.json());
+      const res = await fetch('/api/admin/orders/1/simulate-status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': me.data.csrf_token },
+        body: JSON.stringify({ status: 'PROCESSING' }),
+      });
+      return res.status;
+    });
+    expect(procRes).toBe(200);
+    await pageA.reload();
+    await expect(pageA.locator('#svcHistoryContainer [role="progressbar"]')).toBeVisible();
+    await expect(pageA.locator('#svcHistoryContainer').getByRole('button', { name: 'Check Status' })).toHaveCount(0);
+    await pageA.goto(`${srv.baseUrl}/?tab=orders`);
+    await expect(pageA.locator('#ordersTableContainer [role="progressbar"]')).toBeVisible();
+    await expect(pageA.locator('#ordersTableContainer').getByRole('button', { name: 'Check Status' })).toHaveCount(0);
+    await pageA.goto(`${srv.baseUrl}/services/ll-exam-pass`);
+
     await pageA.locator('#navDrawerToggle').click();
     await pageA.locator('#sdNavDrawer').getByRole('button', { name: /^Vehicle\b/ }).click();
     await expect(pageA.locator('#drawerCat-vehicle')).toBeVisible();

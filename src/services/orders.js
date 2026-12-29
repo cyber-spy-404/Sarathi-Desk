@@ -1315,7 +1315,8 @@ function createOrderService(db, config, primeApi, walletService = null, payflow 
       .prepare(
         `SELECT id, last_status_check_at FROM orders
          WHERE order_status IN ('PENDING', 'PROCESSING') AND primeapi_order_id IS NOT NULL
-         ORDER BY COALESCE(last_status_check_at, '1970-01-01') ASC
+         ORDER BY CASE WHEN order_status = 'PROCESSING' THEN 0 ELSE 1 END,
+                  COALESCE(last_status_check_at, '1970-01-01') ASC
          LIMIT 25`
       )
       .all();

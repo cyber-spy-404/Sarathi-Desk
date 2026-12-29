@@ -1,7 +1,7 @@
 /* Dedicated Individual Service Page Controller (/services/:slug, CSP-safe, zero innerHTML) */
 (function () {
   const { request, setCsrfToken, toast } = window.SDApi;
-  const { el, clear, formatInr, formatIst, statusBadge, renderInputChips, renderRemarkBox, renderEmptyState, svgIcon, enableMobileCards, sliceForPreview, renderViewAllFooter } = window.SDUi;
+  const { el, clear, formatInr, formatIst, statusBadge, renderLiveProgress, renderInputChips, renderRemarkBox, renderEmptyState, svgIcon, enableMobileCards, sliceForPreview, renderViewAllFooter } = window.SDUi;
 
   const CATEGORY_ICONS = {
     'll-exam': ['M12 15a5 5 0 1 0 0-10 5 5 0 0 0 0 10z', 'M8.5 14.5L7 22l5-3 5 3-1.5-7.5'],
@@ -1577,6 +1577,9 @@
             'div',
             { class: 'stack', style: 'gap:4px;' },
             el('div', { class: 'row', style: 'gap:6px;align-items:center;' }, statusBadge(o.order_status)),
+            o.order_status === 'PROCESSING'
+              ? renderLiveProgress({ label: 'Auto-updating live', compact: true })
+              : null,
             remark ? el('span', { class: 'cell-sub', style: 'max-width:260px;', text: remark }) : null
           );
           const actCol = el(

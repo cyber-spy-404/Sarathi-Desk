@@ -7,6 +7,7 @@
     formatInr,
     formatIst,
     statusBadge,
+    renderLiveProgress,
     classifyRemark,
     renderRemarkBox,
     renderEmptyState,
@@ -430,7 +431,10 @@
             'div',
             { class: 'feed-main' },
             el('div', { class: 'feed-title mono', text: `${o.order_code} · ${o.application_id}` }),
-            el('div', { class: 'feed-meta', text: `${o.state} • ${formatInr(o.price_charged_inr)}${o.utr ? ` • UTR ${o.utr}` : ''}` })
+            el('div', { class: 'feed-meta', text: `${o.state} • ${formatInr(o.price_charged_inr)}${o.utr ? ` • UTR ${o.utr}` : ''}` }),
+            o.order_status === 'PROCESSING'
+              ? renderLiveProgress({ label: 'Processing live…', compact: true })
+              : null
           ),
           el('div', { class: 'feed-side' }, statusBadge(o.order_status), sideActions)
         )
@@ -1312,7 +1316,7 @@
         }
       }
 
-      if (['PENDING', 'PROCESSING'].includes(o.order_status) && o.primeapi_order_id) {
+      if (o.order_status === 'PENDING' && o.primeapi_order_id) {
         actions.appendChild(
           el('button', {
             type: 'button',
@@ -1333,6 +1337,9 @@
             },
           })
         );
+      }
+
+      if (['PENDING', 'PROCESSING'].includes(o.order_status) && o.primeapi_order_id) {
         actions.appendChild(
           el('button', {
             type: 'button',
@@ -1412,7 +1419,18 @@
                 : el('span', { class: 'cell-sub', text: o.payment_status })
             )
           ),
-          el('td', {}, statusBadge(o.order_status)),
+          el(
+            'td',
+            {},
+            o.order_status === 'PROCESSING'
+              ? el(
+                  'div',
+                  { class: 'stack', style: 'gap:6px;' },
+                  statusBadge(o.order_status),
+                  renderLiveProgress({ label: 'Auto-updating live', compact: true })
+                )
+              : statusBadge(o.order_status)
+          ),
           el('td', { class: 'mono cell-sub ts-cell', text: formatIst(o.updated_at) }),
           el('td', {}, actions)
         )
@@ -1905,6 +1923,9 @@
 
     const body = [
       el('div', { class: 'row-between' }, el('span', { class: 'field-label', text: 'Current Status' }), statusBadge(o.order_status)),
+      o.order_status === 'PROCESSING'
+        ? renderLiveProgress({ label: 'Processing automatically in background — live progress updates automatically.' })
+        : null,
       kv,
     ];
     if (o.payment_reject_reason) {

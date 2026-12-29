@@ -183,6 +183,18 @@
   }
 }
 
+@keyframes sd-progress-slide {
+  0% {
+    transform: translate3d(-45%, 0, 0) scaleX(0.42);
+  }
+  50% {
+    transform: translate3d(28%, 0, 0) scaleX(0.55);
+  }
+  100% {
+    transform: translate3d(105%, 0, 0) scaleX(0.42);
+  }
+}
+
 /* Header gentle entrance */
 .site-header {
   animation: sd-fade-in 240ms var(--ease-out) both;
@@ -277,6 +289,10 @@
   background: currentColor;
   animation: sd-pulse-ring 2.2s var(--ease-out) infinite;
   pointer-events: none;
+}
+
+.live-progress-bar {
+  animation: sd-progress-slide 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 /* Loading skeletons & spinner */
@@ -394,6 +410,7 @@
   .badge-info .badge-dot::after,
   .badge-warn .badge-dot::after,
   .live-dot::after,
+  .live-progress-bar,
   .skeleton::after,
   .spinner,
   #qrLoginImg:not([hidden]),
@@ -417,6 +434,11 @@
   .feat-card::after,
   .subsvc-card::after {
     display: none;
+  }
+
+  .live-progress-bar {
+    transform: scaleX(0.65);
+    opacity: 0.75;
   }
 
   .kpi-card:hover,
