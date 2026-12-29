@@ -2152,10 +2152,6 @@
       }
     );
 
-    $('quickNewOrderBtn').addEventListener('click', () => {
-      activateDashTab('new');
-      $('dashPanelNew').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
     $('headerAddMoneyBtn').addEventListener('click', () => {
       activateDashTab('wallet');
       setBottomNavActive('wallet');

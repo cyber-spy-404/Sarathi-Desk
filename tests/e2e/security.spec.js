@@ -311,7 +311,8 @@ test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
     await pageA.reload();
     await expect(pageA.locator('#headerWalletBalance')).toHaveText('₹500.00');
     await expect(pageA.locator('.desktop-nav')).toHaveCount(0);
-    await pageA.locator('#quickNewOrderBtn').click();
+    await expect(pageA.locator('#quickNewOrderBtn')).toHaveCount(0);
+    await pageA.getByRole('button', { name: 'Create First Order' }).click();
     await pageA.getByLabel('Application Number *').fill('9090808070');
     await pageA.getByLabel('Date of Birth *').fill('15081998');
     await pageA.getByLabel('LL Test Password (from SMS) *').fill('mn45pq');
