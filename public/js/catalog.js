@@ -114,8 +114,11 @@
     const isDisabled = !service.isEnabled;
 
     return el(
-      'div',
-      { class: 'subsvc-card' },
+      'a',
+      {
+        class: 'subsvc-card',
+        href: `/services/${encodeURIComponent(service.slug)}`,
+      },
       el(
         'div',
         { class: 'stack', style: 'gap:6px;' },
@@ -132,19 +135,12 @@
         'div',
         { class: 'subsvc-foot' },
         el('span', { class: priceCls, text: formatPrice(service.retailPriceInr) }),
-        el('a', {
-          class: isDisabled ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm',
-          href: `/services/${encodeURIComponent(service.slug)}`,
-          text: isDisabled
-            ? service.upstreamAvailable === false
-              ? 'Offline'
-              : 'Unavailable'
-            : service.customFlow === 'll_exam'
-              ? 'Open Page'
-              : service.customFlow === 'manual_callback'
-                ? 'Request Now'
-                : 'Open Page',
-        })
+        isDisabled
+          ? el('span', {
+              class: 'badge badge-danger',
+              text: service.upstreamAvailable === false ? 'Offline' : 'Unavailable',
+            })
+          : el('span', { class: 'subsvc-arrow', 'aria-hidden': 'true', text: '→' })
       )
     );
   }

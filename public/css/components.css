@@ -3289,9 +3289,32 @@ tbody tr:last-child td:last-child {
   background: var(--bg-surface);
   border: 1px solid var(--border);
   box-shadow: var(--glass-highlight), var(--shadow-xs);
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
   transition-property: transform, border-color, box-shadow;
   transition-duration: 200ms;
   transition-timing-function: var(--ease-spring);
+}
+
+.subsvc-card:active {
+  transform: scale(0.985);
+}
+
+.subsvc-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.subsvc-arrow {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text-tertiary, var(--text-secondary));
+  transition-property: transform, color;
+  transition-duration: var(--dur-fast);
+  transition-timing-function: var(--ease-out);
 }
 
 .subsvc-card::after {
@@ -3331,6 +3354,10 @@ tbody tr:last-child td:last-child {
   }
   .subsvc-card:hover .subsvc-title {
     color: var(--accent);
+  }
+  .subsvc-card:hover .subsvc-arrow {
+    color: var(--accent);
+    transform: translate3d(3px, 0, 0);
   }
 }
 

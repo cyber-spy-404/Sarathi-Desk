@@ -150,8 +150,11 @@
         const isDisabled = !s.isEnabled;
         grid.appendChild(
           el(
-            'div',
-            { class: 'subsvc-card' },
+            'a',
+            {
+              class: 'subsvc-card',
+              href: `/services/${encodeURIComponent(s.slug)}`,
+            },
             el(
               'div',
               { class: 'stack', style: 'gap:6px;' },
@@ -168,11 +171,7 @@
               'div',
               { class: 'subsvc-foot' },
               el('span', { class: `subsvc-price${Number(s.retailPriceInr) <= 0 ? ' is-free' : ''}`, text: formatPrice(s) }),
-              el('a', {
-                class: isDisabled ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm',
-                href: `/services/${encodeURIComponent(s.slug)}`,
-                text: isDisabled ? 'View Status' : 'Open Page →',
-              })
+              el('span', { class: 'subsvc-arrow', 'aria-hidden': 'true', text: '→' })
             )
           )
         );

@@ -1875,8 +1875,11 @@
       const tMeta = TYPE_BADGES[s.responseType] || TYPE_BADGES.json;
       grid.appendChild(
         el(
-          'div',
-          { class: 'subsvc-card' },
+          'a',
+          {
+            class: 'subsvc-card',
+            href: `/services/${encodeURIComponent(s.slug)}`,
+          },
           el(
             'div',
             { class: 'stack', style: 'gap:6px;' },
@@ -1887,7 +1890,7 @@
             'div',
             { class: 'subsvc-foot' },
             el('span', { class: `subsvc-price${Number(s.retailPriceInr) <= 0 ? ' is-free' : ''}`, text: formatPrice(s.retailPriceInr, s.customFlow === 'manual_callback') }),
-            el('a', { class: 'btn btn-secondary btn-sm', href: `/services/${encodeURIComponent(s.slug)}`, text: 'Open Page' })
+            el('span', { class: 'subsvc-arrow', 'aria-hidden': 'true', text: '→' })
           )
         )
       );
