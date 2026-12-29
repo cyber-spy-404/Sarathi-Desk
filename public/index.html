@@ -35,7 +35,7 @@
   <script src="/js/theme.js?v=20261227a"></script>
   <link rel="stylesheet" href="/css/tokens.css?v=20261229a" />
   <link rel="stylesheet" href="/css/motion.css?v=20261229a" />
-  <link rel="stylesheet" href="/css/components.css?v=20261229e" />
+  <link rel="stylesheet" href="/css/components.css?v=20261230a" />
 </head>
 <body>
   <header class="site-header">
@@ -54,7 +54,7 @@
       <div class="header-actions">
         <button id="headerServicesBtn" type="button" class="btn btn-secondary btn-sm header-services-btn" data-services-menu-trigger aria-haspopup="true" aria-expanded="false" hidden>Services ▾</button>
         <div id="headerWalletPill" class="wallet-pill" hidden>
-          <span id="headerWalletBalance" aria-label="Wallet balance">₹0.00</span>
+          <a id="headerWalletBalance" class="wallet-pill-link" href="/?tab=wallet" aria-label="Wallet balance — Open Wallet" title="Open Wallet">₹0.00</a>
           <button id="headerAddMoneyBtn" type="button" class="wallet-pill-add" aria-label="Add money to wallet" title="Add money (min ₹500)">+</button>
         </div>
         <button id="headerLogoutBtn" type="button" class="btn btn-ghost btn-sm" hidden>Sign out</button>
@@ -207,14 +207,17 @@
               <p class="portal-hero-sub">Have a great day ahead! Place LL Exam orders, top up your wallet, and track verified status updates.</p>
             </div>
             <div class="portal-hero-controls">
-              <button id="heroWalletPill" type="button" class="hero-wallet-badge hero-wallet-btn" aria-label="Open Wallet page" title="Open Wallet">
+              <a id="heroWalletPill" class="hero-wallet-badge hero-wallet-btn" href="/?tab=wallet" aria-label="Open Wallet page" title="Open Wallet">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"></path>
                   <path d="M3 5v14a2 2 0 0 0 2 2h16v-5"></path>
                   <path d="M18 12a2 2 0 0 0 0 4h4v-4z"></path>
                 </svg>
                 <span id="heroWalletBalance">₹0.00</span>
-              </button>
+                <svg class="hero-wallet-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M9 18l6-6-6-6"></path>
+                </svg>
+              </a>
               <button id="heroBellBtn" type="button" class="hero-bell-btn" aria-label="Notifications" title="Notifications">
                 <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
@@ -629,7 +632,7 @@
   <script src="/js/ui.js?v=20261229a"></script>
   <script src="/js/services-nav.js?v=20261227e"></script>
   <script src="/js/catalog.js?v=20261229a"></script>
-  <script src="/js/app.js?v=20261229e"></script>
+  <script src="/js/app.js?v=20261230a"></script>
   <script src="/js/pwa.js?v=20261227e"></script>
 </body>
 </html>

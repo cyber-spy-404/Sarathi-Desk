@@ -321,6 +321,8 @@ test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
     await pageA.getByRole('button', { name: 'Pay ₹100.00 & Submit' }).click();
     await expect(pageA.locator('#headerWalletBalance')).toHaveText('₹400.00');
 
+    await expect(pageA.locator('#heroWalletPill')).toHaveAttribute('href', '/?tab=wallet');
+    await expect(pageA.locator('#headerWalletBalance')).toHaveAttribute('href', '/?tab=wallet');
     await pageA.locator('#heroWalletPill').click();
     await expect(pageA.locator('#dashPanelWallet')).toBeVisible();
     await expect(pageA.getByText('-₹100.00')).toBeVisible();

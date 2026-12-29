@@ -2105,19 +2105,18 @@
       }
     );
 
-    $('headerAddMoneyBtn').addEventListener('click', () => {
+    const openWalletInPlace = (e) => {
+      if (e && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button === 1)) return;
+      if (e) e.preventDefault();
       activateDashTab('wallet');
       setBottomNavActive('wallet');
       $('dashPanelWallet').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
+    };
+    $('headerAddMoneyBtn').addEventListener('click', () => openWalletInPlace());
+    const headerWalletLink = $('headerWalletBalance');
+    if (headerWalletLink) headerWalletLink.addEventListener('click', openWalletInPlace);
     const heroWallet = $('heroWalletPill');
-    if (heroWallet) {
-      heroWallet.addEventListener('click', () => {
-        activateDashTab('wallet');
-        setBottomNavActive('wallet');
-        $('dashPanelWallet').scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
-    }
+    if (heroWallet) heroWallet.addEventListener('click', openWalletInPlace);
     const heroAvatar = $('heroAvatarBtn');
     if (heroAvatar) {
       heroAvatar.addEventListener('click', () => {
