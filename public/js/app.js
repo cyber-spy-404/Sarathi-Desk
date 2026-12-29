@@ -397,7 +397,7 @@
       if ((o.order_status === 'COMPLETED' || o.order_status === 'REJECTED') && o.screenshot_available) {
         sideActions.appendChild(
           el('a', {
-            class: o.order_status === 'REJECTED' ? 'btn btn-secondary btn-sm' : 'btn btn-download-success btn-sm',
+            class: o.order_status === 'REJECTED' ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm',
             href: `/api/orders/${o.id}/screenshot?download=1`,
             download: `${o.order_code}-screenshot`,
             text: o.order_status === 'REJECTED' ? 'Download Status Card' : 'Download Screenshot',
@@ -1948,7 +1948,7 @@
       ].filter(Boolean),
       footerNodes: [
         el('a', {
-          class: isRejected ? 'btn btn-primary' : 'btn btn-download-success',
+          class: 'btn btn-primary',
           href: downloadUrl,
           download: `${o.order_code}-${isRejected ? 'status-card' : 'screenshot'}`,
           text: isRejected ? 'Download Status Card' : 'Download Screenshot',

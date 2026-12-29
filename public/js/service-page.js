@@ -1587,7 +1587,7 @@
             { class: 'cell-actions' },
             canDownloadProof
               ? el('a', {
-                  class: isRejected ? 'btn btn-secondary btn-sm' : 'btn btn-download-success btn-sm',
+                  class: isRejected ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm',
                   href: `/api/orders/${o.id}/screenshot?download=1`,
                   download: `${o.order_code}-${isRejected ? 'status-card' : 'screenshot'}`,
                   text: isRejected ? 'Status Card' : 'Screenshot',
