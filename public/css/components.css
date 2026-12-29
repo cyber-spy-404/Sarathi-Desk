@@ -531,6 +531,32 @@ img {
   font-weight: 700;
 }
 
+.hero-wallet-btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition-property: transform, background-color;
+  transition-duration: var(--dur-fast);
+  transition-timing-function: var(--ease-out);
+}
+
+@media (hover: hover) {
+  .hero-wallet-btn:hover {
+    background: var(--hero-pill-hover);
+  }
+}
+
+.hero-wallet-btn:not(:disabled):active {
+  transform: scale(0.96);
+}
+
+.hero-wallet-btn:focus-visible {
+  outline: 2px solid var(--hero-ink);
+  outline-offset: 2px;
+}
+
 /* Floating Overlapping Search Bar */
 .hero-search-float {
   position: relative;

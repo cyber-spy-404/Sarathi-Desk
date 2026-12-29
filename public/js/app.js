@@ -2157,6 +2157,14 @@
       setBottomNavActive('wallet');
       $('dashPanelWallet').scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
+    const heroWallet = $('heroWalletPill');
+    if (heroWallet) {
+      heroWallet.addEventListener('click', () => {
+        activateDashTab('wallet');
+        setBottomNavActive('wallet');
+        $('dashPanelWallet').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
     const heroAvatar = $('heroAvatarBtn');
     if (heroAvatar) {
       heroAvatar.addEventListener('click', () => {
