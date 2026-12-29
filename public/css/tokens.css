@@ -135,6 +135,15 @@
   --shadow-md: 0 4px 14px rgba(15, 23, 42, 0.07), 0 18px 40px rgba(30, 41, 59, 0.07);
   --shadow-lg: 0 14px 32px rgba(15, 23, 42, 0.14), 0 28px 60px rgba(15, 23, 42, 0.12);
 
+  /* Primary Action Tokens */
+  --btn-primary-bg: linear-gradient(135deg, #1372da 0%, #2f95f8 100%);
+  --btn-primary-shadow: 0 6px 18px rgba(19, 114, 218, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+
+  /* Refined Warm Amber "Hot" Badge Tokens */
+  --hot-bg: #fff7ed;
+  --hot-ink: #c2410c;
+  --hot-border: rgba(234, 88, 12, 0.26);
+
   /* Fixed Z-Index Scale */
   --z-base: 1;
   --z-sticky: 20;
@@ -143,6 +152,7 @@
   --z-modal-backdrop: 60;
   --z-modal: 70;
   --z-toast: 90;
+  --z-banner: 95;
 
   /* Exact Motion Curves (/better-ui) */
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
@@ -171,6 +181,13 @@
   --accent-ink: #0a1f44;
   --accent-soft: rgba(91, 175, 249, 0.16);
   --accent-border: rgba(91, 175, 249, 0.36);
+
+  /* Dark-Mode Primary Action & Hot Badge Tokens */
+  --btn-primary-bg: linear-gradient(135deg, #1579e6 0%, #3b9eff 100%);
+  --btn-primary-shadow: 0 6px 20px rgba(21, 121, 230, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --hot-bg: rgba(249, 115, 22, 0.16);
+  --hot-ink: #fdba74;
+  --hot-border: rgba(251, 146, 60, 0.34);
 
   --hero-grad-start: #0a1f44;
   --hero-grad-mid: #0d3e7c;
