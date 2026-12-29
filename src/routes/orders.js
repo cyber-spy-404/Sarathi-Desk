@@ -173,7 +173,7 @@ function createOrdersRouter({ db, config, auth, orderService }) {
     res.json({
       status: true,
       data: {
-        orders: rows.map((r) => orderService.formatOrderForClient(r)),
+        orders: rows.map((r) => orderService.formatOrderForClient(r, { revealPassword: true })),
         password_resets: resets.map((r) => orderService.formatResetForClient(r)),
       },
     });
@@ -224,7 +224,7 @@ function createOrdersRouter({ db, config, auth, orderService }) {
       .prepare('SELECT * FROM orders WHERE id = ? AND user_id = ? LIMIT 1')
       .get(orderId, req.user.id);
     if (!row) return res.status(404).json({ status: false, code: 404, error: 'Order not found.' });
-    return res.json({ status: true, data: { order: orderService.formatOrderForClient(row) } });
+    return res.json({ status: true, data: { order: orderService.formatOrderForClient(row, { revealPassword: true }) } });
   });
 
   // Direct per-order UPI QR payments are disabled; all orders deduct from wallet balance.

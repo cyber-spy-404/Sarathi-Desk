@@ -1316,29 +1316,6 @@
         }
       }
 
-      if (o.order_status === 'PENDING' && o.primeapi_order_id) {
-        actions.appendChild(
-          el('button', {
-            type: 'button',
-            class: 'btn btn-secondary btn-sm',
-            text: 'Check Status',
-            onClick: async (e) => {
-              const btn = e.currentTarget;
-              btn.disabled = true;
-              try {
-                await request(`/api/orders/${o.id}/refresh-status`, { method: 'POST' });
-                toast('Order status refreshed.', 'success');
-                loadOrders(false);
-              } catch (err) {
-                toast(err.message, 'danger');
-              } finally {
-                btn.disabled = false;
-              }
-            },
-          })
-        );
-      }
-
       if (['PENDING', 'PROCESSING'].includes(o.order_status) && o.primeapi_order_id) {
         actions.appendChild(
           el('button', {
@@ -1357,17 +1334,6 @@
             class: o.order_status === 'REJECTED' ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm',
             text: o.order_status === 'REJECTED' ? 'View Status Card' : 'View Screenshot',
             onClick: () => openScreenshotModal(o),
-          })
-        );
-      }
-
-      if (o.has_receipt) {
-        actions.appendChild(
-          el('button', {
-            type: 'button',
-            class: 'btn btn-ghost btn-sm',
-            text: 'Receipt',
-            onClick: () => openReceiptModal(o),
           })
         );
       }
@@ -1404,7 +1370,7 @@
               'div',
               { class: 'cell-stack' },
               el('span', { class: 'mono', text: o.application_id }),
-              el('span', { class: 'cell-sub', text: `${o.state} • DOB ${o.dob} • Pass ${o.password_masked}` })
+              el('span', { class: 'cell-sub', text: `${o.state} • DOB ${o.dob} • Pass ${o.password || o.password_masked}` })
             )
           ),
           el(
@@ -1907,7 +1873,7 @@
       ['Reference Order ID', o.primeapi_order_id || 'Pending dispatch'],
       ['Application No.', o.application_id],
       ['Date of Birth', o.dob],
-      ['SMS Password', o.password_masked],
+      ['SMS Password', o.password || o.password_masked],
       ['State', o.state],
       ['Amount Charged', formatInr(o.price_charged_inr)],
       ['Payment Status', o.payment_status],
@@ -1990,40 +1956,6 @@
         el('button', { type: 'button', class: 'btn btn-secondary', text: 'Close', onClick: () => closeModal() }),
       ],
     });
-  }
-
-  async function openReceiptModal(o) {
-    try {
-      const res = await request(`/api/orders/${o.id}/receipt`);
-      const d = res.data;
-      openModal({
-        title: `Verified Payment Receipt`,
-        subtitle: `Order ${d.order_code} • ${formatInr(d.amount_inr)}`,
-        bodyNodes: [
-          el(
-            'div',
-            { class: 'qr-panel card-subtle' },
-            el('div', { class: 'qr-frame-outer' }, el('div', { class: 'qr-frame-inner' }, el('img', { src: d.qr_data_url, alt: 'Signed payment receipt QR' }))),
-            el('span', { class: 'badge badge-success', text: 'HMAC-SHA256 Signed Receipt' })
-          ),
-          el(
-            'div',
-            { class: 'kv-list' },
-            el('span', { class: 'kv-key', text: 'Order Code' }),
-            el('span', { class: 'kv-val mono', text: d.order_code }),
-            el('span', { class: 'kv-key', text: 'Amount Paid' }),
-            el('span', { class: 'kv-val mono', text: formatInr(d.amount_inr) }),
-            el('span', { class: 'kv-key', text: 'UTR Reference' }),
-            el('span', { class: 'kv-val mono', text: d.utr || '—' }),
-            el('span', { class: 'kv-key', text: 'Verified (IST)' }),
-            el('span', { class: 'kv-val mono', text: formatIst(d.verified_at) })
-          ),
-        ],
-        footerNodes: [el('button', { type: 'button', class: 'btn btn-secondary', text: 'Close', onClick: () => closeModal() })],
-      });
-    } catch (err) {
-      toast(err.message, 'danger');
-    }
   }
 
   async function requestPasswordReset(order) {

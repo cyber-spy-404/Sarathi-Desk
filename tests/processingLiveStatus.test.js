@@ -83,6 +83,13 @@ test('LL Exam PROCESSING: blocks manual user Check Status (409), keeps admin ref
     assert.equal(after.status, 200);
     assert.equal(after.data.data.order.order_status, 'COMPLETED');
     assert.equal(after.data.data.order.screenshot_available, true);
+    // Owner sees full SMS password on GET /api/orders/:id and GET /api/orders; admin list remains masked.
+    assert.equal(after.data.data.order.password, 'AB12XY');
+    assert.equal(after.data.data.order.password_masked, 'AB••XY');
+    const ownerList = await user.req('/api/orders');
+    assert.equal(ownerList.data.data.orders.find((o) => o.id === orderId).password, 'AB12XY');
+    const adminList = await admin.req('/api/admin/orders');
+    assert.equal(adminList.data.data.orders.find((o) => o.id === orderId).password, undefined);
   } finally {
     await srv.close();
   }
