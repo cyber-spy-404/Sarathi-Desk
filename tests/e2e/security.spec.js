@@ -368,6 +368,16 @@ test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
     await expect(pageA.locator('#svcLlState option').first()).toHaveText('Select state');
     await expect(pageA.locator('#svcContent')).not.toContainText('Manual Exam');
     await expect(pageA.locator('#svcContent')).not.toContainText('Automatic (API Exam)');
+    const resetPassLink = pageA.getByRole('link', { name: 'Wrong Password / Forgot Password' });
+    await expect(resetPassLink).toBeVisible();
+    await expect(resetPassLink).toHaveAttribute('href', '/services/ll-exam-pass-password-reset');
+    await resetPassLink.hover();
+    expect(await resetPassLink.evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe('none');
+    await resetPassLink.click();
+    await expect(pageA).toHaveURL(/\/services\/ll-exam-pass-password-reset$/);
+    await expect(pageA.locator('#svcHeroTitle')).toContainText('Password Reset');
+    await pageA.goBack();
+    await expect(pageA).toHaveURL(/\/services\/ll-exam-pass$/);
 
     // Move order #1 into PROCESSING via admin and confirm live progress bar renders without Check Status button
     const procRes = await pageAdm.evaluate(async () => {

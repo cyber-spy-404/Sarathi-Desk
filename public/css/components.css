@@ -5609,3 +5609,27 @@ a.feat-card {
     display: none;
   }
 }
+
+/* Inline reset-password shortcut button under LL Exam password input */
+.ll-reset-pass-btn {
+  align-self: flex-start;
+  gap: 6px;
+  margin-top: 2px;
+  text-decoration: none !important;
+  white-space: normal;
+  text-align: left;
+  line-height: 1.25;
+}
+
+@media (hover: hover) {
+  .ll-reset-pass-btn:hover {
+    text-decoration: none !important;
+  }
+}
+
+@media (pointer: coarse) {
+  .ll-reset-pass-btn {
+    min-height: 44px;
+    padding-inline: var(--sp-3);
+  }
+}
