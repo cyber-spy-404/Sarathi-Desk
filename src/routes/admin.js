@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const path = require('node:path');
 const express = require('express');
 const {
   getSettings,
@@ -11,6 +12,7 @@ const {
   deleteUserServicePrice,
   clearUserServicePrices,
   countUserServicePrices,
+  invalidateUserServicePricesCache,
   runInTransaction,
 } = require('../db');
 const { CATALOG_BY_SLUG } = require('../data/primeapiCatalog');
@@ -564,11 +566,30 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
   });
 
   // ---- Users Management ----
+  function safeUnlinkWithin(dir, filename) {
+    if (!dir || !filename || typeof filename !== 'string') return false;
+    if (path.basename(filename) !== filename || filename.includes('..') || filename.includes('\0')) return false;
+    const baseDir = path.resolve(dir);
+    const fullPath = path.resolve(baseDir, filename);
+    if (!fullPath.startsWith(baseDir + path.sep)) return false;
+    try {
+      const st = fs.lstatSync(fullPath);
+      if (st.isSymbolicLink() || !st.isFile()) return false;
+      fs.unlinkSync(fullPath);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   router.get('/users', (_req, res) => {
     const rows = db
       .prepare(
         `SELECT u.id, u.name, u.email, u.phone, u.role, u.wallet_balance_inr, u.is_active, u.created_at,
-                (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id) AS order_count
+                (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id) AS order_count,
+                (SELECT COUNT(*) FROM service_orders so WHERE so.user_id = u.id) AS service_order_count,
+                (SELECT COUNT(*) FROM wallet_topups wt WHERE wt.user_id = u.id) AS topup_count,
+                (SELECT COUNT(*) FROM wallet_transactions wx WHERE wx.user_id = u.id) AS wallet_tx_count
          FROM users u ORDER BY u.created_at DESC LIMIT 200`
       )
       .all();
@@ -577,6 +598,154 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
       status: true,
       data: {
         users: rows.map((u) => ({ ...u, custom_price_count: counts.get(Number(u.id)) || 0 })),
+      },
+    });
+  });
+
+  router.delete('/users/:id', auth.requireCsrf, async (req, res) => {
+    const targetId = parsePositiveIntId(req.params.id);
+    if (!targetId) return res.status(400).json({ status: false, code: 400, error: 'Invalid user ID.' });
+    if (targetId === req.user.id) {
+      return res.status(400).json({ status: false, code: 400, error: 'You cannot delete your own admin account.' });
+    }
+
+    const target = db
+      .prepare('SELECT id, name, email, role, wallet_balance_inr FROM users WHERE id = ? LIMIT 1')
+      .get(targetId);
+    if (!target) {
+      return res.status(404).json({ status: false, code: 404, error: 'User not found.' });
+    }
+    if (target.role === 'admin') {
+      return res.status(403).json({ status: false, code: 403, error: 'Admin accounts cannot be deleted from this panel.' });
+    }
+
+    const confirmEmail = String(req.body?.confirm_email || '').trim().toLowerCase();
+    if (!confirmEmail || confirmEmail !== String(target.email || '').trim().toLowerCase()) {
+      return res.status(422).json({
+        status: false,
+        code: 422,
+        error: 'Confirmation email does not match this user account.',
+      });
+    }
+
+    // Propagate deletion to durable Postgres store FIRST so a transient DB error fails closed
+    // instead of letting the user resurrect on the next server restart.
+    const deleteDurableUser =
+      typeof req.app?.locals?.deleteDurableUser === 'function' ? req.app.locals.deleteDurableUser : null;
+    if (deleteDurableUser) {
+      try {
+        await deleteDurableUser(targetId);
+      } catch (err) {
+        if (config.nodeEnv !== 'test') {
+          console.error('[admin] Durable user delete failed:', String(err?.message || err).slice(0, 140));
+        }
+        return res.status(503).json({
+          status: false,
+          code: 503,
+          error: 'Could not delete user from persistent database. Please try again.',
+        });
+      }
+    }
+
+    const serviceFilesDir = path.join(config.dataDir, 'service_files');
+    const filesToUnlink = [];
+    let deletedCounts = null;
+
+    const txResult = runInTransaction(db, () => {
+      const fresh = db
+        .prepare('SELECT id, email, role, wallet_balance_inr FROM users WHERE id = ? LIMIT 1')
+        .get(targetId);
+      if (!fresh) return { ok: false, code: 404, error: 'User not found.' };
+      if (fresh.role === 'admin') {
+        return { ok: false, code: 403, error: 'Admin accounts cannot be deleted from this panel.' };
+      }
+
+      const llRows = db.prepare('SELECT photo_path, screenshot_path FROM orders WHERE user_id = ?').all(targetId);
+      for (const r of llRows) {
+        if (r.photo_path) filesToUnlink.push({ dir: config.uploadsDir, name: r.photo_path });
+        if (r.screenshot_path) filesToUnlink.push({ dir: config.screenshotsDir, name: r.screenshot_path });
+      }
+      const svcRows = db.prepare('SELECT file_path, response_json FROM service_orders WHERE user_id = ?').all(targetId);
+      for (const r of svcRows) {
+        if (r.file_path) filesToUnlink.push({ dir: serviceFilesDir, name: r.file_path });
+        if (r.response_json) {
+          try {
+            const parsed = JSON.parse(r.response_json);
+            if (parsed && typeof parsed.preview_file_path === 'string' && parsed.preview_file_path) {
+              filesToUnlink.push({ dir: serviceFilesDir, name: parsed.preview_file_path });
+            }
+          } catch {
+            // Ignore malformed response_json summary.
+          }
+        }
+      }
+
+      const sessionsDeleted = Number(db.prepare('DELETE FROM sessions WHERE user_id = ?').run(targetId).changes || 0);
+      db.prepare('DELETE FROM qr_login_challenges WHERE approved_user_id = ?').run(targetId);
+      db.prepare('DELETE FROM password_reset_tokens WHERE user_id = ?').run(targetId);
+      const customPricesDeleted = Number(
+        db.prepare('DELETE FROM user_service_prices WHERE user_id = ?').run(targetId).changes || 0
+      );
+      const resetsDeleted = Number(
+        db.prepare('DELETE FROM password_reset_orders WHERE user_id = ?').run(targetId).changes || 0
+      );
+      const svcOrdersDeleted = Number(
+        db.prepare('DELETE FROM service_orders WHERE user_id = ?').run(targetId).changes || 0
+      );
+      const ordersDeleted = Number(db.prepare('DELETE FROM orders WHERE user_id = ?').run(targetId).changes || 0);
+      const walletTxDeleted = Number(
+        db.prepare('DELETE FROM wallet_transactions WHERE user_id = ?').run(targetId).changes || 0
+      );
+      const topupsDeleted = Number(db.prepare('DELETE FROM wallet_topups WHERE user_id = ?').run(targetId).changes || 0);
+      const usersDeleted = Number(
+        db.prepare("DELETE FROM users WHERE id = ? AND role != 'admin'").run(targetId).changes || 0
+      );
+      if (usersDeleted !== 1) {
+        return { ok: false, code: 404, error: 'User not found.' };
+      }
+
+      deletedCounts = {
+        sessions: sessionsDeleted,
+        custom_prices: customPricesDeleted,
+        password_reset_orders: resetsDeleted,
+        service_orders: svcOrdersDeleted,
+        orders: ordersDeleted,
+        wallet_transactions: walletTxDeleted,
+        wallet_topups: topupsDeleted,
+        wallet_balance_inr: Math.round(Number(fresh.wallet_balance_inr || 0) * 100) / 100,
+      };
+      return { ok: true };
+    });
+
+    if (!txResult.ok) {
+      return res.status(txResult.code || 400).json({ status: false, code: txResult.code || 400, error: txResult.error });
+    }
+
+    invalidateUserServicePricesCache(db);
+
+    let filesRemoved = 0;
+    for (const f of filesToUnlink) {
+      if (safeUnlinkWithin(f.dir, f.name)) filesRemoved += 1;
+    }
+
+    logAudit(db, {
+      actorUserId: req.user.id,
+      action: 'admin.user_deleted',
+      entityType: 'user',
+      entityId: targetId,
+      ip: auth.getClientIp(req),
+      metadata: {
+        role: target.role,
+        ...deletedCounts,
+        files_removed: filesRemoved,
+      },
+    });
+
+    return res.json({
+      status: true,
+      data: {
+        deleted_user_id: targetId,
+        deleted_counts: { ...deletedCounts, files_removed: filesRemoved },
       },
     });
   });

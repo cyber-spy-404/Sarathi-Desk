@@ -285,6 +285,7 @@ function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2
       host: null,
       bootstrap: async () => ({ enabled: false, hydratedUsers: 0, seededUsers: 0 }),
       flushNow: async () => ({ synced: false, skipped: true }),
+      deleteUser: async () => ({ deleted: false, skipped: true }),
       start: () => {},
       stop: async () => {},
     };
@@ -607,6 +608,44 @@ function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2
     return activePush;
   }
 
+  async function deleteUser(userId) {
+    const uid = Number(userId);
+    if (!Number.isInteger(uid) || uid <= 0) {
+      throw new Error('Invalid userId for Postgres deletion');
+    }
+    while (activePush) {
+      await activePush;
+    }
+    const runDelete = async () => {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('DELETE FROM password_reset_orders WHERE user_id = $1', [uid]);
+        await client.query('DELETE FROM service_orders WHERE user_id = $1', [uid]);
+        await client.query('DELETE FROM orders WHERE user_id = $1', [uid]);
+        await client.query('DELETE FROM user_service_prices WHERE user_id = $1', [uid]);
+        await client.query('DELETE FROM wallet_transactions WHERE user_id = $1', [uid]);
+        await client.query('DELETE FROM wallet_topups WHERE user_id = $1', [uid]);
+        const delUser = await client.query("DELETE FROM users WHERE id = $1 AND role != 'admin'", [uid]);
+        await client.query('COMMIT');
+        return { deleted: Number(delUser.rowCount || 0) > 0 };
+      } catch (err) {
+        try {
+          await client.query('ROLLBACK');
+        } catch {
+          // Ignore rollback failure.
+        }
+        throw err;
+      } finally {
+        client.release();
+      }
+    };
+    activePush = runDelete().finally(() => {
+      activePush = null;
+    });
+    return activePush;
+  }
+
   async function bootstrap() {
     await pool.query(POSTGRES_SCHEMA_SQL);
     const { hydratedUsers } = await hydrateFromPostgres();
@@ -657,6 +696,7 @@ function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2
     host: conn.host,
     bootstrap,
     flushNow,
+    deleteUser,
     start,
     stop,
   };

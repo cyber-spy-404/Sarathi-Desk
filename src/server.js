@@ -35,6 +35,7 @@ async function main() {
         console.error('[postgres-sync] Immediate flush failed (will retry):', String(err?.message || err).slice(0, 140));
       });
     };
+    app.locals.deleteDurableUser = (userId) => postgresSync.deleteUser(userId);
   }
 
   const server = app.listen(config.port, () => {

@@ -2489,6 +2489,113 @@
     }
   }
 
+  function openDeleteUserModal(u) {
+    const expectedEmail = String(u.email || '').trim().toLowerCase();
+    const errBanner = el('div', { class: 'banner banner-danger', role: 'alert', hidden: true });
+    const confirmInput = el('input', {
+      id: 'admDeleteConfirmEmail',
+      class: 'input mono',
+      type: 'email',
+      autocomplete: 'off',
+      placeholder: u.email,
+    });
+    const deleteBtn = el('button', {
+      type: 'submit',
+      form: 'admDeleteUserForm',
+      class: 'btn btn-danger',
+      text: 'Delete Permanently',
+      disabled: true,
+    });
+    let submitting = false;
+    const syncBtn = () => {
+      if (submitting) return;
+      deleteBtn.disabled = confirmInput.value.trim().toLowerCase() !== expectedEmail;
+    };
+    confirmInput.addEventListener('input', () => {
+      errBanner.hidden = true;
+      syncBtn();
+    });
+
+    const summary = el(
+      'div',
+      { class: 'card-subtle kv-list' },
+      el('span', { class: 'kv-key', text: 'User' }),
+      el('span', { class: 'kv-val', text: u.name }),
+      el('span', { class: 'kv-key', text: 'Email' }),
+      el('span', { class: 'kv-val mono', text: u.email }),
+      el('span', { class: 'kv-key', text: 'Wallet Balance' }),
+      el('span', { class: 'kv-val mono', text: formatInr(u.wallet_balance_inr || 0) }),
+      el('span', { class: 'kv-key', text: 'LL Exam Orders' }),
+      el('span', { class: 'kv-val mono', text: String(u.order_count || 0) }),
+      el('span', { class: 'kv-key', text: 'Service Orders' }),
+      el('span', { class: 'kv-val mono', text: String(u.service_order_count || 0) }),
+      el('span', { class: 'kv-key', text: 'Top-up Requests' }),
+      el('span', { class: 'kv-val mono', text: String(u.topup_count || 0) }),
+      el('span', { class: 'kv-key', text: 'Wallet Entries' }),
+      el('span', { class: 'kv-val mono', text: String(u.wallet_tx_count || 0) })
+    );
+
+    const form = el(
+      'form',
+      {
+        id: 'admDeleteUserForm',
+        class: 'stack',
+        onSubmit: async (e) => {
+          e.preventDefault();
+          if (confirmInput.value.trim().toLowerCase() !== expectedEmail) return;
+          errBanner.hidden = true;
+          submitting = true;
+          deleteBtn.disabled = true;
+          deleteBtn.textContent = 'Deleting...';
+          try {
+            const res = await request(`/api/admin/users/${u.id}`, {
+              method: 'DELETE',
+              body: { confirm_email: confirmInput.value.trim() },
+            });
+            closeModal();
+            const dc = res.data?.deleted_counts || {};
+            toast(
+              `Deleted ${u.name} (${Number(dc.orders || 0) + Number(dc.service_orders || 0)} order(s), ${Number(dc.files_removed || 0)} file(s) removed).`,
+              'success',
+              5500
+            );
+            loadUsers();
+            refreshAll();
+          } catch (err) {
+            errBanner.textContent = err.message || 'Could not delete user.';
+            errBanner.hidden = false;
+            submitting = false;
+            deleteBtn.textContent = 'Delete Permanently';
+            syncBtn();
+          }
+        },
+      },
+      el('div', {
+        class: 'banner banner-danger',
+        text: 'Permanent action: this deletes the account along with all linked orders, wallet ledger entries, top-up requests, active sessions, and saved files. This cannot be undone.',
+      }),
+      summary,
+      el(
+        'div',
+        { class: 'field' },
+        el('label', { class: 'field-label', for: 'admDeleteConfirmEmail', text: `Type ${u.email} to confirm` }),
+        confirmInput,
+        el('span', { class: 'field-hint', text: 'Use Disable instead if you only want to block sign-in and keep records.' })
+      ),
+      errBanner
+    );
+
+    openModal({
+      title: `Delete User — ${u.name}`,
+      subtitle: 'Irreversible account and data deletion',
+      bodyNodes: [form],
+      footerNodes: [
+        deleteBtn,
+        el('button', { type: 'button', class: 'btn btn-secondary', text: 'Cancel', onClick: () => closeModal() }),
+      ],
+    });
+  }
+
   async function loadUsers() {
     const container = $('admUsersContainer');
     clear(container);
@@ -2601,7 +2708,16 @@
                           toast(err.message, 'danger');
                         }
                       },
-                    })
+                    }),
+                    u.role !== 'admin'
+                      ? el('button', {
+                          type: 'button',
+                          class: 'btn btn-danger btn-sm',
+                          text: 'Delete',
+                          'aria-label': `Delete user ${u.name}`,
+                          onClick: () => openDeleteUserModal(u),
+                        })
+                      : null
                   )
             )
           )

@@ -448,6 +448,19 @@ test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
     });
     expect(idor).toEqual({ ord: 404, shot: 403, topup: 404 });
 
+    // Admin Console Delete User flow (modal confirmation required, removes user row cleanly)
+    await pageAdm.locator('#admTabUsers').click();
+    const otherRow = pageAdm.locator('#admUsersContainer tbody tr', { hasText: 'otherb@test.local' });
+    await expect(otherRow).toBeVisible();
+    await expect(pageAdm.locator('#admUsersContainer tbody tr', { hasText: 'admin@test.local' }).getByRole('button', { name: /Delete/ })).toHaveCount(0);
+    await otherRow.getByRole('button', { name: 'Delete user Other User' }).click();
+    const delConfirmBtn = pageAdm.getByRole('button', { name: 'Delete Permanently' });
+    await expect(delConfirmBtn).toBeDisabled();
+    await pageAdm.locator('#admDeleteConfirmEmail').fill('otherb@test.local');
+    await expect(delConfirmBtn).toBeEnabled();
+    await delConfirmBtn.click();
+    await expect(otherRow).toHaveCount(0);
+
     await userACtx.close();
     await userBCtx.close();
     await adminCtx.close();
