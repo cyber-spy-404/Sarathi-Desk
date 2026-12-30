@@ -387,6 +387,7 @@ test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
     await expect(pageA.locator('#ordersTableContainer [role="progressbar"]')).toBeVisible();
     await expect(pageA.locator('#ordersTableContainer').getByRole('button', { name: 'Check Status' })).toHaveCount(0);
     await expect(pageA.locator('#ordersTableContainer').getByRole('button', { name: 'Receipt' })).toHaveCount(0);
+    await expect(pageA.locator('#ordersTableContainer').getByRole('button', { name: 'Resend Pass' })).toHaveCount(0);
     await expect(pageA.locator('#ordersTableContainer')).toContainText('Pass MN45PQ');
     await pageA.goto(`${srv.baseUrl}/services`);
     const firstCard = pageA.locator('a.subsvc-card').first();

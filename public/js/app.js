@@ -1316,17 +1316,6 @@
         }
       }
 
-      if (['PENDING', 'PROCESSING'].includes(o.order_status) && o.primeapi_order_id) {
-        actions.appendChild(
-          el('button', {
-            type: 'button',
-            class: 'btn btn-ghost btn-sm',
-            text: 'Resend Pass',
-            onClick: () => requestPasswordReset(o),
-          })
-        );
-      }
-
       if ((o.order_status === 'COMPLETED' || o.order_status === 'REJECTED') && o.screenshot_available) {
         actions.appendChild(
           el('button', {
@@ -1432,7 +1421,7 @@
           iconPaths: ['M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4'],
           title: 'No pending reset requests',
           tone: 'pending',
-          description: 'No SMS password reset requests are pending right now. Use "Resend Pass" on any active order in My Orders.',
+          description: 'No SMS password reset requests are pending right now.',
           ctaLabel: 'Go to My Orders',
           onCta: () => activateDashTab('orders'),
         })
@@ -1956,27 +1945,6 @@
         el('button', { type: 'button', class: 'btn btn-secondary', text: 'Close', onClick: () => closeModal() }),
       ],
     });
-  }
-
-  async function requestPasswordReset(order) {
-    try {
-      const res = await request(`/api/orders/${order.id}/password-reset`, { method: 'POST' });
-      if (typeof res.data.wallet_balance_inr === 'number') {
-        updateWalletDisplays(res.data.wallet_balance_inr);
-      }
-      if (res.data.dispatch_error) {
-        toast(`Wallet charged, SMS pending: ${res.data.dispatch_error}`, 'warn', 6000);
-      } else {
-        toast(`Password reset SMS dispatched (${formatInr(res.data.reset.price_charged_inr)} deducted from wallet).`, 'success', 5000);
-      }
-      await Promise.all([loadOrders(false), loadWallet()]);
-    } catch (err) {
-      if (err.data && typeof err.data.wallet_balance_inr === 'number') {
-        updateWalletDisplays(err.data.wallet_balance_inr);
-      }
-      toast(err.message, err.status === 402 ? 'warn' : 'danger', 6000);
-      if (err.status === 402) activateDashTab('wallet');
-    }
   }
 
   function renderSessionsTable() {
