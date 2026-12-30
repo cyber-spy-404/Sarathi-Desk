@@ -295,8 +295,158 @@
     }
   }
 
+  // Preserve and restore scroll position across page reloads even when content renders asynchronously.
+  const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
+  let scrollRestoring = false;
+
+  function getNavigationType() {
+    try {
+      const nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+      if (nav && nav.type) return nav.type;
+      if (performance.navigation && performance.navigation.type === 1) return 'reload';
+    } catch {
+      // Ignore unsupported Performance API errors.
+    }
+    return 'navigate';
+  }
+
+  function instantScrollTo(y) {
+    try {
+      window.scrollTo({ top: y, behavior: 'instant' });
+    } catch {
+      window.scrollTo(0, y);
+    }
+  }
+
+  function initScrollPersistence() {
+    const key = `sd_scroll:${window.location.pathname}${window.location.search}`;
+    const navType = getNavigationType();
+    let savedY = 0;
+    try {
+      const raw = window.sessionStorage.getItem(key);
+      if (raw !== null) {
+        const parsed = Number(raw);
+        if (Number.isFinite(parsed) && parsed > 0) savedY = Math.round(parsed);
+      }
+    } catch {
+      return;
+    }
+
+    let saveTimer = null;
+    const writeScroll = () => {
+      if (scrollRestoring) return;
+      try {
+        const y = Math.max(0, Math.round(window.scrollY || window.pageYOffset || 0));
+        window.sessionStorage.setItem(key, String(y));
+      } catch {
+        // Ignore storage quota/access errors.
+      }
+    };
+    const scheduleSave = () => {
+      if (scrollRestoring || saveTimer !== null) return;
+      saveTimer = window.setTimeout(() => {
+        saveTimer = null;
+        writeScroll();
+      }, 120);
+    };
+
+    window.addEventListener('scroll', scheduleSave, { passive: true });
+    window.addEventListener('pagehide', writeScroll);
+    window.addEventListener('beforeunload', writeScroll);
+
+    if (navType !== 'reload' || savedY <= 0) {
+      return;
+    }
+
+    scrollRestoring = true;
+    try {
+      if ('scrollRestoration' in window.history) {
+        window.history.scrollRestoration = 'manual';
+      }
+    } catch {
+      // Ignore history API restrictions.
+    }
+
+    let resizeObs = null;
+    let timeoutId = null;
+    let rafId = 0;
+
+    const cleanupListeners = () => {
+      window.removeEventListener('wheel', onUserInteract);
+      window.removeEventListener('touchstart', onUserInteract);
+      window.removeEventListener('pointerdown', onUserInteract);
+      window.removeEventListener('keydown', onUserKey);
+      window.removeEventListener('load', scheduleAttempt);
+    };
+
+    const finishRestore = () => {
+      if (!scrollRestoring) return;
+      scrollRestoring = false;
+      if (resizeObs) {
+        resizeObs.disconnect();
+        resizeObs = null;
+      }
+      if (timeoutId !== null) {
+        window.clearTimeout(timeoutId);
+        timeoutId = null;
+      }
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      cleanupListeners();
+      refreshReveals(document);
+    };
+
+    const attemptRestore = () => {
+      rafId = 0;
+      if (!scrollRestoring) return;
+      const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      const target = Math.min(savedY, maxScroll);
+      if (target > 0) instantScrollTo(target);
+      if (maxScroll >= savedY - 2) {
+        instantScrollTo(savedY);
+        finishRestore();
+      }
+    };
+
+    function scheduleAttempt() {
+      if (!scrollRestoring || rafId) return;
+      rafId = window.requestAnimationFrame(attemptRestore);
+    }
+
+    function onUserInteract() {
+      finishRestore();
+    }
+
+    function onUserKey(ev) {
+      if (SCROLL_KEYS.has(ev.key)) finishRestore();
+    }
+
+    window.addEventListener('wheel', onUserInteract, { passive: true });
+    window.addEventListener('touchstart', onUserInteract, { passive: true });
+    window.addEventListener('pointerdown', onUserInteract, { passive: true });
+    window.addEventListener('keydown', onUserKey, { passive: true });
+    window.addEventListener('load', scheduleAttempt);
+
+    if ('ResizeObserver' in window) {
+      resizeObs = new ResizeObserver(scheduleAttempt);
+      resizeObs.observe(document.documentElement);
+    }
+
+    timeoutId = window.setTimeout(() => {
+      if (!scrollRestoring) return;
+      const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      if (maxScroll > 0) instantScrollTo(Math.min(savedY, maxScroll));
+      finishRestore();
+    }, 4000);
+
+    scheduleAttempt();
+  }
+
   // Mark document motion-ready only when JS loads successfully.
   document.documentElement.classList.add('sd-motion-ready');
+  initScrollPersistence();
 
   window.SDMotion = {
     initReveals,
@@ -306,6 +456,7 @@
     startCountdown,
     enhancePasswordFields,
     prefersReduced,
+    isRestoringScroll: () => scrollRestoring,
   };
 
   document.addEventListener('DOMContentLoaded', () => {

@@ -406,7 +406,16 @@ test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
     const hoverDeco = await firstCard.evaluate((el) => getComputedStyle(el).textDecorationLine);
     expect(hoverDeco).toBe('none');
     await expect(pageA.getByRole('link', { name: /Open Page/i })).toHaveCount(0);
+    // Scroll position persists across page reload even when catalog renders asynchronously
+    await pageA.evaluate(() => window.scrollTo({ top: 1000, behavior: 'instant' }));
+    await pageA.waitForTimeout(200);
+    const beforeReloadY = await pageA.evaluate(() => Math.round(window.scrollY));
+    expect(beforeReloadY).toBeGreaterThanOrEqual(900);
+    await pageA.reload();
+    await expect(pageA.locator('a.subsvc-card').first()).toBeVisible();
+    await expect.poll(async () => pageA.evaluate(() => Math.round(window.scrollY))).toBeGreaterThanOrEqual(beforeReloadY - 10);
     await pageA.goto(`${srv.baseUrl}/services/ll-exam-pass`);
+    expect(await pageA.evaluate(() => Math.round(window.scrollY))).toBe(0);
 
     await pageA.locator('#navDrawerToggle').click();
     await pageA.locator('#sdNavDrawer').getByRole('button', { name: /^Vehicle\b/ }).click();

@@ -328,29 +328,29 @@
     });
   }
 
-  function navigateToSection(target) {
+  function navigateToSection(target, { scroll = true } = {}) {
     setBottomNavActive(target);
     if (target === 'home') {
       hideDashWorkspace();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (scroll) window.scrollTo({ top: 0, behavior: 'smooth' });
     } else if (target === 'services') {
       const sec = $('featuredServicesSection') || $('serviceCategoriesSection');
-      if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (scroll && sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else if (target === 'new') {
       activateDashTab('new');
-      $('dashPanelNew').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (scroll) $('dashPanelNew').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else if (target === 'orders') {
       activateDashTab('orders');
-      $('dashPanelOrders').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (scroll) $('dashPanelOrders').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else if (target === 'svchistory') {
       activateDashTab('svchistory');
-      $('dashPanelServiceHistory').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (scroll) $('dashPanelServiceHistory').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else if (target === 'wallet') {
       activateDashTab('wallet');
-      $('dashPanelWallet').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (scroll) $('dashPanelWallet').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else if (target === 'security') {
       activateDashTab('security');
-      $('dashPanelSecurity').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (scroll) $('dashPanelSecurity').scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }
 
@@ -538,7 +538,10 @@
 
     const urlTab = new URLSearchParams(window.location.search).get('tab');
     if (urlTab && ['orders', 'new', 'wallet', 'svchistory', 'services', 'security'].includes(urlTab)) {
-      window.setTimeout(() => navigateToSection(urlTab), 180);
+      const skipScroll = Boolean(
+        window.SDMotion && typeof window.SDMotion.isRestoringScroll === 'function' && window.SDMotion.isRestoringScroll()
+      );
+      window.setTimeout(() => navigateToSection(urlTab, { scroll: !skipScroll }), skipScroll ? 0 : 180);
     } else {
       hideDashWorkspace();
     }
