@@ -1052,6 +1052,7 @@
     }
     tbl.appendChild(tbody);
     wrap.appendChild(tbl);
+    enableMobileCards(wrap);
     container.appendChild(wrap);
   }
 
@@ -1893,6 +1894,7 @@
     }
     tbl.appendChild(tbody);
     wrap.appendChild(tbl);
+    enableMobileCards(wrap);
     container.appendChild(wrap);
   }
 
@@ -1983,6 +1985,7 @@
     }
     tbl.appendChild(tbody);
     wrap.appendChild(tbl);
+    enableMobileCards(wrap);
     container.appendChild(wrap);
   }
 
@@ -2176,6 +2179,7 @@
     }
     tbl.appendChild(tbody);
     wrap.appendChild(tbl);
+    enableMobileCards(wrap);
     container.appendChild(wrap);
   }
 
@@ -2251,6 +2255,7 @@
     }
     tbl.appendChild(tbody);
     wrap.appendChild(tbl);
+    enableMobileCards(wrap);
     container.appendChild(wrap);
   }
 
@@ -2456,6 +2461,7 @@
 
       tbl.appendChild(tbody);
       wrap.appendChild(tbl);
+      enableMobileCards(wrap);
       tableMount.appendChild(wrap);
     }
 
@@ -2824,6 +2830,7 @@
     }
     tbl.appendChild(tbody);
     wrap.appendChild(tbl);
+    enableMobileCards(wrap);
     container.appendChild(wrap);
   }
 
@@ -3102,6 +3109,7 @@
     }
     tbl.appendChild(tbody);
     wrap.appendChild(tbl);
+    enableMobileCards(wrap);
     container.appendChild(wrap);
   }
 
@@ -3303,6 +3311,7 @@
       }
       tbl.appendChild(tbody);
       wrap.appendChild(tbl);
+      enableMobileCards(wrap);
       auditBox.appendChild(wrap);
     } catch (err) {
       toast(err.message, 'danger');
@@ -3368,6 +3377,7 @@
       }
       tbl.appendChild(tbody);
       wrap.appendChild(tbl);
+      enableMobileCards(wrap);
       container.appendChild(wrap);
     } catch (err) {
       toast(err.message, 'danger');
@@ -3401,6 +3411,7 @@
       }
       tbl.appendChild(tbody);
       wrap.appendChild(tbl);
+      enableMobileCards(wrap);
       container.appendChild(wrap);
     } catch (err) {
       toast(err.message, 'danger');
