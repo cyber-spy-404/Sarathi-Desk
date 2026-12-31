@@ -489,7 +489,7 @@ function validateServiceParams(service, rawBody) {
   };
 }
 
-function createCatalogService(db, config, primeApi, mailer = null, webPush = null) {
+function createCatalogService(db, config, primeApi, mailer = null, webPush = null, telegram = null) {
   const filesDir = path.join(config.dataDir, 'service_files');
   fs.mkdirSync(filesDir, { recursive: true });
 
@@ -560,6 +560,17 @@ function createCatalogService(db, config, primeApi, mailer = null, webPush = nul
     state = null,
     summarySafe = null,
   }) {
+    let userName = null;
+    let userEmail = null;
+    let userPhone = null;
+    if (userId) {
+      const u = db.prepare('SELECT name, email, phone FROM users WHERE id = ? LIMIT 1').get(userId);
+      if (u) {
+        userName = u.name;
+        userEmail = u.email;
+        userPhone = u.phone;
+      }
+    }
     if (webPush && typeof webPush.notifyAdmins === 'function') {
       const amtTxt = amountInr !== null && Number(amountInr) > 0 ? ` — ₹${Number(amountInr).toFixed(2)}` : '';
       webPush
@@ -573,16 +584,31 @@ function createCatalogService(db, config, primeApi, mailer = null, webPush = nul
         })
         .catch(() => {});
     }
-    if (!mailer || !mailer.enabled || !config.paymentApprovalEmail) return;
-    let userName = null;
-    let userEmail = null;
-    if (userId) {
-      const u = db.prepare('SELECT name, email FROM users WHERE id = ? LIMIT 1').get(userId);
-      if (u) {
-        userName = u.name;
-        userEmail = u.email;
-      }
+    if (telegram && telegram.enabled) {
+      telegram
+        .sendTelegramNotifications(
+          {
+            dedupeKey: `svc:${orderCode || 'new'}:${eventLabel || 'manual'}`,
+            requestType: 'manual_order',
+            emoji: '🔔',
+            title: 'NEW WEBSITE REQUEST',
+            requestId: orderCode || '—',
+            customerName: userName,
+            customerMobile: userPhone,
+            customerEmail: userEmail,
+            service: serviceName || 'Manual Service',
+            status: eventLabel || 'Pending',
+            amountInr: amountInr !== null && Number(amountInr) > 0 ? amountInr : null,
+            state,
+            details: summarySafe,
+            source: 'Amar Sarathi Website',
+            adminUrl: `${config.baseUrl}/admin?tab=manual`,
+          },
+          { background: true }
+        )
+        .catch(() => {});
     }
+    if (!mailer || !mailer.enabled || !config.paymentApprovalEmail) return;
     mailer
       .sendManualServiceAlertEmail({
         to: config.paymentApprovalEmail,

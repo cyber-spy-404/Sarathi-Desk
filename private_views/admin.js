@@ -627,7 +627,10 @@
         if (key === 'catalog') loadAdminCatalog();
         if (key === 'svclogs') loadAdminServiceLogs();
         if (key === 'users') loadUsers();
-        if (key === 'audit') loadAuditLogs();
+        if (key === 'audit') {
+          loadTelegramStatus();
+          loadAuditLogs();
+        }
       });
     });
   }
@@ -3980,6 +3983,153 @@
     }
   }
 
+  function tgStatusBadge(status) {
+    const map = {
+      SENT: { label: 'Sent', cls: 'badge-success' },
+      RETRYING: { label: 'Retrying', cls: 'badge-warn' },
+      PENDING: { label: 'Pending', cls: 'badge-info' },
+      FAILED: { label: 'Failed', cls: 'badge-danger' },
+    };
+    const meta = map[status] || { label: String(status || 'Unknown'), cls: '' };
+    return el(
+      'span',
+      { class: `badge ${meta.cls}`, style: 'align-self:flex-start;' },
+      el('span', { class: 'badge-dot', 'aria-hidden': 'true' }),
+      meta.label
+    );
+  }
+
+  async function loadTelegramStatus() {
+    const badge = $('admTgBadge');
+    const summary = $('admTgSummary');
+    const container = $('admTgLogsContainer');
+    const testBtn = $('admTgTestBtn');
+    if (!badge || !summary || !container) return;
+    clear(summary);
+    clear(container);
+    try {
+      const res = await request('/api/admin/telegram/status?limit=50');
+      const d = res.data || {};
+      if (d.enabled) {
+        badge.className = 'badge badge-success';
+        badge.textContent = `Active (${d.admin_count} Admin${d.admin_count === 1 ? '' : 's'})`;
+        if (testBtn) testBtn.disabled = false;
+      } else if (d.configured && d.config_issue) {
+        badge.className = 'badge badge-warn';
+        badge.textContent = 'Config Warning';
+        if (testBtn) testBtn.disabled = true;
+      } else {
+        badge.className = 'badge';
+        badge.textContent = 'Disabled';
+        if (testBtn) testBtn.disabled = true;
+      }
+
+      const c = d.counts || {};
+      const chips = [
+        { cls: 'badge-success', text: `Sent: ${Number(c.sent || 0)}` },
+        { cls: 'badge-warn', text: `Retrying: ${Number(c.retrying || 0)}` },
+        { cls: 'badge-info', text: `Pending: ${Number(c.pending || 0)}` },
+        { cls: 'badge-danger', text: `Failed: ${Number(c.failed || 0)}` },
+        { cls: '', text: `Last attempt: ${d.last_attempt_at ? formatIst(d.last_attempt_at) : '—'}` },
+      ];
+      if (Array.isArray(d.admins_masked) && d.admins_masked.length) {
+        chips.push({ cls: '', text: `Chats: ${d.admins_masked.join(', ')}` });
+      }
+      for (const ch of chips) {
+        summary.appendChild(el('span', { class: `badge ${ch.cls}`, text: ch.text }));
+      }
+      if (d.config_issue) {
+        container.appendChild(el('div', { class: 'banner banner-warn', style: 'margin-bottom:var(--sp-3);', text: d.config_issue }));
+      }
+
+      const logs = Array.isArray(d.logs) ? d.logs : [];
+      if (!logs.length) {
+        container.appendChild(
+          renderEmptyState({
+            iconPaths: ['M22 2L11 13', 'M22 2l-7 20-4-9-9-4 20-7z'],
+            title: d.enabled ? 'No Telegram deliveries yet' : 'Telegram notifications disabled',
+            description: d.enabled
+              ? 'Click Send Test Alert or submit a request to verify dual-admin delivery.'
+              : 'Set TELEGRAM_BOT_TOKEN and TELEGRAM_ADMIN_CHAT_IDS in your environment to enable dual-admin alerts.',
+          })
+        );
+        return;
+      }
+
+      const wrap = el('div', { class: 'table-wrap' });
+      const tbl = el('table');
+      tbl.appendChild(
+        el('thead', {}, el('tr', {}, ['Time (IST)', 'Request', 'Admin Chat', 'Status / Attempts', 'Error', 'Action'].map((h) => el('th', { text: h }))))
+      );
+      const tbody = el('tbody');
+      for (const l of logs) {
+        const actionCell =
+          l.status !== 'SENT' && d.enabled
+            ? el('button', {
+                type: 'button',
+                class: 'btn btn-secondary btn-sm',
+                text: 'Retry',
+                onClick: async (e) => {
+                  const btn = e.currentTarget;
+                  btn.disabled = true;
+                  try {
+                    const r = await request(`/api/admin/telegram/retry/${l.id}`, { method: 'POST' });
+                    toast(
+                      r.data?.status === 'SENT' ? 'Telegram alert delivered!' : `Retry status: ${r.data?.status || 'FAILED'}`,
+                      r.data?.status === 'SENT' ? 'success' : 'warn',
+                      4000
+                    );
+                    loadTelegramStatus();
+                  } catch (err) {
+                    toast(err.message || 'Retry failed.', 'danger');
+                    btn.disabled = false;
+                  }
+                },
+              })
+            : el('span', { class: 'cell-sub', text: '—' });
+
+        tbody.appendChild(
+          el(
+            'tr',
+            {},
+            el('td', { class: 'mono cell-sub ts-cell', text: formatIst(l.last_attempt_at || l.created_at) }),
+            el(
+              'td',
+              {},
+              el(
+                'div',
+                { class: 'cell-stack' },
+                el('span', { class: 'mono', style: 'font-weight:600;', text: l.request_ref }),
+                el('span', { class: 'cell-sub', text: l.request_type })
+              )
+            ),
+            el('td', { class: 'mono cell-sub', text: l.chat_masked }),
+            el(
+              'td',
+              {},
+              el(
+                'div',
+                { class: 'cell-stack' },
+                tgStatusBadge(l.status),
+                el('span', { class: 'cell-sub mono', text: `${l.attempt_count}/${l.max_attempts}` })
+              )
+            ),
+            el('td', { class: 'cell-sub', text: l.last_error || '—' }),
+            el('td', {}, actionCell)
+          )
+        );
+      }
+      tbl.appendChild(tbody);
+      wrap.appendChild(tbl);
+      enableMobileCards(wrap);
+      container.appendChild(wrap);
+    } catch (err) {
+      badge.className = 'badge badge-danger';
+      badge.textContent = 'Error';
+      container.appendChild(el('div', { class: 'banner banner-danger', text: err.message || 'Could not load Telegram status.' }));
+    }
+  }
+
   async function loadAuditLogs() {
     const container = $('admAuditContainer');
     clear(container);
@@ -4206,6 +4356,25 @@
     });
     $('admOrderStatusFilter').addEventListener('change', refreshAll);
     if ($('admOrderTypeFilter')) $('admOrderTypeFilter').addEventListener('change', renderAllOrders);
+    if ($('admTgRefreshBtn')) $('admTgRefreshBtn').addEventListener('click', loadTelegramStatus);
+    if ($('admTgTestBtn')) {
+      $('admTgTestBtn').addEventListener('click', async () => {
+        const btn = $('admTgTestBtn');
+        btn.disabled = true;
+        try {
+          const r = await request('/api/admin/telegram/test', { method: 'POST' });
+          toast(
+            `Telegram test sent: ${r.data?.sent || 0} delivered, ${r.data?.failed || 0} failed.`,
+            (r.data?.failed || 0) === 0 ? 'success' : 'warn',
+            5000
+          );
+          await loadTelegramStatus();
+        } catch (err) {
+          toast(err.message || 'Telegram test failed.', 'danger', 5000);
+          btn.disabled = false;
+        }
+      });
+    }
 
     $('adminLoginForm').addEventListener('submit', async (e) => {
       e.preventDefault();

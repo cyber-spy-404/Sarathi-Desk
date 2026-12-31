@@ -371,6 +371,29 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
 CREATE INDEX IF NOT EXISTS idx_push_subs_user ON push_subscriptions(user_id);
 CREATE INDEX IF NOT EXISTS idx_push_subs_role ON push_subscriptions(role);
 
+CREATE TABLE IF NOT EXISTS telegram_notifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  dedupe_key TEXT NOT NULL,
+  request_type TEXT NOT NULL,
+  request_ref TEXT NOT NULL,
+  chat_id TEXT NOT NULL,
+  message_html TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'RETRYING', 'SENT', 'FAILED')),
+  attempt_count INTEGER NOT NULL DEFAULT 0,
+  max_attempts INTEGER NOT NULL DEFAULT 4,
+  next_attempt_at TEXT,
+  last_attempt_at TEXT,
+  sent_at TEXT,
+  telegram_message_id TEXT,
+  last_error TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(dedupe_key, chat_id)
+);
+CREATE INDEX IF NOT EXISTS idx_tg_notif_status_next ON telegram_notifications(status, next_attempt_at);
+CREATE INDEX IF NOT EXISTS idx_tg_notif_ref ON telegram_notifications(request_ref);
+CREATE INDEX IF NOT EXISTS idx_tg_notif_created ON telegram_notifications(created_at DESC);
+
 CREATE TABLE IF NOT EXISTS sync_meta (
   key TEXT PRIMARY KEY,
   value INTEGER NOT NULL DEFAULT 0
@@ -407,6 +430,9 @@ CREATE TRIGGER IF NOT EXISTS trg_sync_resets_del AFTER DELETE ON password_reset_
 CREATE TRIGGER IF NOT EXISTS trg_sync_push_subs_ins AFTER INSERT ON push_subscriptions BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
 CREATE TRIGGER IF NOT EXISTS trg_sync_push_subs_upd AFTER UPDATE ON push_subscriptions BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
 CREATE TRIGGER IF NOT EXISTS trg_sync_push_subs_del AFTER DELETE ON push_subscriptions BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
+CREATE TRIGGER IF NOT EXISTS trg_sync_tg_notif_ins AFTER INSERT ON telegram_notifications BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
+CREATE TRIGGER IF NOT EXISTS trg_sync_tg_notif_upd AFTER UPDATE ON telegram_notifications BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
+CREATE TRIGGER IF NOT EXISTS trg_sync_tg_notif_del AFTER DELETE ON telegram_notifications BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
 CREATE INDEX IF NOT EXISTS idx_svc_audit_user_created ON service_audit_logs(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_svc_audit_created ON service_audit_logs(created_at DESC);
 `;

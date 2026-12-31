@@ -28,7 +28,7 @@ async function main() {
     }
   }
 
-  const { app, primeApi, auth, qrLogin, orderService, catalogSync, mailer, mailQueue } = createApp(config, db);
+  const { app, primeApi, auth, qrLogin, orderService, catalogSync, mailer, mailQueue, telegram } = createApp(config, db);
   if (postgresSync.enabled) {
     app.locals.flushDurableState = () => {
       postgresSync.flushNow().catch((err) => {
@@ -54,6 +54,7 @@ async function main() {
             ? `SMTP (${config.smtp.host}:${config.smtp.port}${mailer.relayFallback ? ' + Relay fallback' : ''})`
             : 'DISABLED (set MAIL_RELAY_TOKEN, SMTP_*, RESEND_API_KEY, or BREVO_API_KEY)';
     console.log(`Mail Transport: ${mailInfo}`);
+    console.log(`Telegram Alerts: ${telegram.logStartupStatus()}`);
     if (config.baseUrl.includes('localhost') && config.isProd) {
       console.log('WARNING: APP_BASE_URL is not set to your public HTTPS domain (email links will point to localhost).');
     }
@@ -98,6 +99,7 @@ async function main() {
     // Run an initial status/proof sync + 7-day retention purge 5s after startup.
     startupPollTimer = setTimeout(() => {
       orderService.pollAllActiveOrders().catch(() => {});
+      telegram.processDueRetries().catch(() => {});
       runRetentionSweep();
     }, 5000);
     if (typeof startupPollTimer.unref === 'function') startupPollTimer.unref();
@@ -112,10 +114,12 @@ async function main() {
       auth.cleanupExpiredSessions();
       cleanupExpiredResetTokens(db);
       orderService.cleanupExpiredPhotos(config.orderRetentionDays || 7);
+      telegram.processDueRetries().catch(() => {});
       if (Date.now() - lastRetentionRunMs >= 15 * 60 * 1000) {
         runRetentionSweep();
         try {
           mailQueue.pruneOldRows();
+          telegram.pruneOldLogs(30);
         } catch {
           // Ignore queue prune failure.
         }

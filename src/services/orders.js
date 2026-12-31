@@ -57,7 +57,7 @@ function formatIstTimestamp(iso) {
   }
 }
 
-function createOrderService(db, config, primeApi, walletService = null, payflow = null, mailer = null, webPush = null) {
+function createOrderService(db, config, primeApi, walletService = null, payflow = null, mailer = null, webPush = null, telegram = null) {
   function getManualLlCsvPath() {
     return path.join(config.dataDir, 'exports', MANUAL_LL_CSV_FILENAME);
   }
@@ -349,9 +349,20 @@ function createOrderService(db, config, primeApi, walletService = null, payflow 
     };
   }
   function notifyPaymentApproval({ typeLabel, refCode, amountInr, utr = null, userId = null, reason = null }) {
+    let userName = null;
+    let userEmail = null;
+    let userPhone = null;
+    if (userId) {
+      const u = db.prepare('SELECT name, email, phone FROM users WHERE id = ? LIMIT 1').get(userId);
+      if (u) {
+        userName = u.name;
+        userEmail = u.email;
+        userPhone = u.phone;
+      }
+    }
+    const isReset = /reset/i.test(String(typeLabel || ''));
     if (webPush && typeof webPush.notifyAdmins === 'function') {
       const amt = Number(amountInr || 0).toFixed(2);
-      const isReset = /reset/i.test(String(typeLabel || ''));
       webPush
         .notifyAdmins({
           title: `New ${typeLabel || 'Payment Request'} — ₹${amt}`,
@@ -363,16 +374,31 @@ function createOrderService(db, config, primeApi, walletService = null, payflow 
         })
         .catch(() => {});
     }
-    if (!mailer || !mailer.enabled || !config.paymentApprovalEmail) return;
-    let userName = null;
-    let userEmail = null;
-    if (userId) {
-      const u = db.prepare('SELECT name, email FROM users WHERE id = ? LIMIT 1').get(userId);
-      if (u) {
-        userName = u.name;
-        userEmail = u.email;
-      }
+    if (telegram && telegram.enabled) {
+      telegram
+        .sendTelegramNotifications(
+          {
+            dedupeKey: utr ? `pay:${refCode}:${utr}` : `pay:${refCode}:init`,
+            requestType: 'payment_request',
+            emoji: '💳',
+            title: 'NEW PAYMENT REQUEST',
+            requestId: refCode,
+            customerName: userName,
+            customerMobile: userPhone,
+            customerEmail: userEmail,
+            service: typeLabel || (isReset ? 'Password Reset Payment' : 'LL Exam Payment'),
+            status: 'Pending Verification',
+            amountInr,
+            utr,
+            details: reason,
+            source: 'Amar Sarathi Website',
+            adminUrl: `${config.baseUrl}/admin?tab=${isReset ? 'resets' : 'queue'}`,
+          },
+          { background: true }
+        )
+        .catch(() => {});
     }
+    if (!mailer || !mailer.enabled || !config.paymentApprovalEmail) return;
     mailer
       .sendPaymentApprovalEmail({
         to: config.paymentApprovalEmail,
@@ -818,6 +844,31 @@ function createOrderService(db, config, primeApi, walletService = null, payflow 
           .catch(() => {});
       }
 
+      if (telegram && telegram.enabled) {
+        telegram
+          .sendTelegramNotifications(
+            {
+              dedupeKey: `manual_ll:${orderCode}`,
+              requestType: 'manual_order',
+              emoji: '🔔',
+              title: 'NEW MANUAL LL EXAM ORDER',
+              requestId: orderCode,
+              customerName: u?.name || null,
+              customerMobile: u?.phone || null,
+              customerEmail: u?.email || null,
+              service: 'LL Exam Pass (Manual Desk)',
+              status: 'Pending',
+              amountInr: priceInr,
+              state,
+              details: `Application ID ${applicationId}`,
+              source: 'Amar Sarathi Website',
+              adminUrl: `${config.baseUrl}/admin?tab=manual`,
+            },
+            { background: true }
+          )
+          .catch(() => {});
+      }
+
       if (mailer && mailer.enabled) {
         if (config.paymentApprovalEmail) {
           mailer
@@ -921,6 +972,31 @@ function createOrderService(db, config, primeApi, walletService = null, payflow 
     }
 
     const latest = db.prepare('SELECT * FROM orders WHERE id = ?').get(created.id);
+    if (telegram && telegram.enabled && dispatched.ok) {
+      const u = db.prepare('SELECT name, email, phone FROM users WHERE id = ? LIMIT 1').get(userId);
+      telegram
+        .sendTelegramNotifications(
+          {
+            dedupeKey: `ll_order:${orderCode}`,
+            requestType: 'service_order',
+            emoji: '🔔',
+            title: 'NEW LL EXAM ORDER',
+            requestId: orderCode,
+            customerName: u?.name || null,
+            customerMobile: u?.phone || null,
+            customerEmail: u?.email || null,
+            service: 'LL Exam Pass',
+            status: latest?.order_status || 'Pending',
+            amountInr: priceInr,
+            state,
+            details: `Application ID ${applicationId}`,
+            source: 'Amar Sarathi Website',
+            adminUrl: `${config.baseUrl}/admin?tab=orders`,
+          },
+          { background: true }
+        )
+        .catch(() => {});
+    }
     return {
       ok: true,
       order: formatOrderForClient(latest),

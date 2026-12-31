@@ -115,7 +115,7 @@ test('getUserWalletSummary computes exact integer-paise reconciliation across >1
 });
 
 test('postgresSync persists wallet-paid orders, service_orders, and password_reset_orders across wiped restarts and mirrors retention deletes', async () => {
-  const tables = ['users', 'wallet_topups', 'wallet_transactions', 'settings', 'service_settings', 'user_service_prices', 'orders', 'service_orders', 'password_reset_orders', 'push_subscriptions'];
+  const tables = ['users', 'wallet_topups', 'wallet_transactions', 'settings', 'service_settings', 'user_service_prices', 'orders', 'service_orders', 'password_reset_orders', 'push_subscriptions', 'telegram_notifications'];
   const store = Object.fromEntries(tables.map((t) => [t, new Map()]));
   const fakePool = {
     factory: () => ({

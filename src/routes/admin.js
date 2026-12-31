@@ -23,7 +23,7 @@ const { parsePositiveIntId, sanitizeDownloadFilename } = require('../middleware/
 const { createResetOrigin, issuePasswordResetToken } = require('../services/passwordReset');
 const { logServiceAudit, queryServiceAudit, getServiceAuditSummary } = require('../services/serviceAudit');
 
-function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderService, walletService, catalogService = null, catalogSync = null }) {
+function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderService, walletService, catalogService = null, catalogSync = null, telegram = null }) {
   const router = express.Router();
 
   const skipInTest = () => config.nodeEnv === 'test' && !config.enableRateLimitInTest;
@@ -1452,6 +1452,75 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'no-store');
     return res.send(csvBuffer);
+  });
+
+  const tgTestRateLimit = createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 5,
+    keyFn: (req) => `admtgtest:${req.user?.id || req.ip}`,
+    skipFn: skipInTest,
+    message: 'Telegram test limit reached. Please wait a minute.',
+  });
+
+  // ---- Telegram Dual-Admin Notification Status & Manual Retry ----
+  router.get('/telegram/status', (req, res) => {
+    if (!telegram) {
+      return res.json({
+        status: true,
+        data: {
+          enabled: false,
+          configured: false,
+          config_issue: null,
+          admin_count: 0,
+          admins_masked: [],
+          counts: { sent: 0, failed: 0, retrying: 0, pending: 0 },
+          last_attempt_at: null,
+          logs: [],
+        },
+      });
+    }
+    const statusFilter = String(req.query.status || '').trim().toUpperCase();
+    const limit = Number.parseInt(String(req.query.limit || '50'), 10);
+    return res.json({
+      status: true,
+      data: telegram.getAdminStatus({ limit, status: statusFilter }),
+    });
+  });
+
+  router.post('/telegram/retry/:id', auth.requireCsrf, async (req, res) => {
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ status: false, code: 400, error: 'Invalid notification ID.' });
+    if (!telegram) return res.status(503).json({ status: false, code: 503, error: 'Telegram service unavailable.' });
+    const out = await telegram.retryNotification(id);
+    if (!out.ok) {
+      return res.status(out.code || 500).json({ status: false, code: out.code || 500, error: out.error });
+    }
+    logAudit(db, {
+      actorUserId: req.user.id,
+      action: 'admin.telegram_retry',
+      entityType: 'telegram_notification',
+      entityId: String(id),
+      ip: auth.getClientIp(req),
+      metadata: { status: out.result?.status || null },
+    });
+    return res.json({ status: true, data: out.result });
+  });
+
+  router.post('/telegram/test', auth.requireCsrf, tgTestRateLimit, async (req, res) => {
+    if (!telegram) return res.status(503).json({ status: false, code: 503, error: 'Telegram service unavailable.' });
+    const out = await telegram.sendTestNotifications();
+    if (!out.ok) {
+      return res.status(out.code || 503).json({ status: false, code: out.code || 503, error: out.error });
+    }
+    logAudit(db, {
+      actorUserId: req.user.id,
+      action: 'admin.telegram_test',
+      entityType: 'telegram',
+      entityId: 'dual-admin-test',
+      ip: auth.getClientIp(req),
+      metadata: { sent: out.sent, failed: out.failed },
+    });
+    return res.json({ status: true, data: out });
   });
 
   // ---- Security Audit Logs ----

@@ -184,6 +184,27 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
 );
 CREATE INDEX IF NOT EXISTS idx_push_subs_user ON push_subscriptions(user_id);
 CREATE INDEX IF NOT EXISTS idx_push_subs_role ON push_subscriptions(role);
+
+CREATE TABLE IF NOT EXISTS telegram_notifications (
+  id BIGINT PRIMARY KEY,
+  dedupe_key TEXT NOT NULL,
+  request_type TEXT NOT NULL,
+  request_ref TEXT NOT NULL,
+  chat_id TEXT NOT NULL,
+  message_html TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING',
+  attempt_count INTEGER NOT NULL DEFAULT 0,
+  max_attempts INTEGER NOT NULL DEFAULT 4,
+  next_attempt_at TEXT,
+  last_attempt_at TEXT,
+  sent_at TEXT,
+  telegram_message_id TEXT,
+  last_error TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(dedupe_key, chat_id)
+);
+CREATE INDEX IF NOT EXISTS idx_tg_notif_status_next ON telegram_notifications(status, next_attempt_at);
 `;
 
 const ORDER_COLS = [
@@ -268,6 +289,7 @@ const SEQUENCE_MAX_SQL = Object.freeze({
   password_reset_orders: 'SELECT COALESCE(MAX(id), 0) AS max_id FROM password_reset_orders',
   service_orders: 'SELECT COALESCE(MAX(id), 0) AS max_id FROM service_orders',
   push_subscriptions: 'SELECT COALESCE(MAX(id), 0) AS max_id FROM push_subscriptions',
+  telegram_notifications: 'SELECT COALESCE(MAX(id), 0) AS max_id FROM telegram_notifications',
 });
 
 function resetSqliteSequence(db, tableName) {
@@ -336,10 +358,12 @@ function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2
       const resets = (await client.query('SELECT * FROM password_reset_orders ORDER BY id ASC')).rows;
       const svcOrders = (await client.query('SELECT * FROM service_orders ORDER BY id ASC')).rows;
       const pushSubs = (await client.query('SELECT * FROM push_subscriptions ORDER BY id ASC')).rows;
+      const tgNotifs = (await client.query('SELECT * FROM telegram_notifications ORDER BY id ASC')).rows;
 
       db.exec('PRAGMA foreign_keys = OFF');
       try {
         runInTransaction(db, () => {
+          db.exec('DELETE FROM telegram_notifications');
           db.exec('DELETE FROM push_subscriptions');
           db.exec('DELETE FROM password_reset_orders');
           db.exec('DELETE FROM service_orders');
@@ -448,6 +472,20 @@ function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2
             );
           }
 
+          const insTgNotif = db.prepare(
+            `INSERT INTO telegram_notifications
+             (id, dedupe_key, request_type, request_ref, chat_id, message_html, status, attempt_count, max_attempts, next_attempt_at, last_attempt_at, sent_at, telegram_message_id, last_error, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          );
+          for (const tn of tgNotifs) {
+            insTgNotif.run(
+              Number(tn.id), tn.dedupe_key, tn.request_type, tn.request_ref, String(tn.chat_id),
+              tn.message_html, tn.status, Number(tn.attempt_count || 0), Number(tn.max_attempts || 4),
+              tn.next_attempt_at ?? null, tn.last_attempt_at ?? null, tn.sent_at ?? null,
+              tn.telegram_message_id ?? null, tn.last_error ?? null, tn.created_at, tn.updated_at
+            );
+          }
+
           resetSqliteSequence(db, 'users');
           resetSqliteSequence(db, 'wallet_topups');
           resetSqliteSequence(db, 'wallet_transactions');
@@ -455,6 +493,7 @@ function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2
           resetSqliteSequence(db, 'password_reset_orders');
           resetSqliteSequence(db, 'service_orders');
           resetSqliteSequence(db, 'push_subscriptions');
+          resetSqliteSequence(db, 'telegram_notifications');
         });
       } finally {
         db.exec('PRAGMA foreign_keys = ON');
@@ -480,6 +519,7 @@ function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2
     const resets = db.prepare('SELECT * FROM password_reset_orders ORDER BY id ASC').all();
     const svcOrders = db.prepare('SELECT * FROM service_orders ORDER BY id ASC').all();
     const pushSubs = db.prepare('SELECT * FROM push_subscriptions ORDER BY id ASC').all();
+    const tgNotifs = db.prepare('SELECT * FROM telegram_notifications ORDER BY id DESC LIMIT 300').all();
 
     const pgNum = (i) => `$${i + 1}`;
     const client = await pool.connect();
@@ -592,6 +632,7 @@ function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2
         );
       }
 
+      await client.query('DELETE FROM telegram_notifications');
       await client.query('DELETE FROM push_subscriptions');
       await client.query('DELETE FROM password_reset_orders');
       await client.query('DELETE FROM service_orders');
@@ -614,6 +655,19 @@ function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2
           `INSERT INTO push_subscriptions (id, user_id, role, endpoint, p256dh, auth, user_agent, created_at, updated_at)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
           [ps.id, ps.user_id, ps.role === 'admin' ? 'admin' : 'user', ps.endpoint, ps.p256dh, ps.auth, ps.user_agent ?? null, ps.created_at, ps.updated_at]
+        );
+      }
+      for (const tn of tgNotifs) {
+        await client.query(
+          `INSERT INTO telegram_notifications
+           (id, dedupe_key, request_type, request_ref, chat_id, message_html, status, attempt_count, max_attempts, next_attempt_at, last_attempt_at, sent_at, telegram_message_id, last_error, created_at, updated_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+          [
+            tn.id, tn.dedupe_key, tn.request_type, tn.request_ref, String(tn.chat_id),
+            tn.message_html, tn.status, Number(tn.attempt_count || 0), Number(tn.max_attempts || 4),
+            tn.next_attempt_at ?? null, tn.last_attempt_at ?? null, tn.sent_at ?? null,
+            tn.telegram_message_id ?? null, tn.last_error ?? null, tn.created_at, tn.updated_at,
+          ]
         );
       }
 

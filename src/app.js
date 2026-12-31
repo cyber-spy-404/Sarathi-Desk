@@ -17,6 +17,7 @@ const { createOrderService } = require('./services/orders');
 const { createCatalogService } = require('./services/catalog');
 const { createCatalogSyncService } = require('./services/catalogSync');
 const { createWebPushService } = require('./services/webPush');
+const { createTelegramService } = require('./services/telegram/telegram.service');
 const { CATALOG_BY_SLUG } = require('./data/primeapiCatalog');
 const { createAuthRouter } = require('./routes/auth');
 const { createOrdersRouter } = require('./routes/orders');
@@ -80,10 +81,11 @@ function createApp(config, db) {
   const mailer = createMailer(config, { mailQueue });
   app.locals.flushDurableState = () => {};
   const webPush = createWebPushService(db, config);
-  const walletService = createWalletService(db, config, payflow, mailer, webPush);
-  const orderService = createOrderService(db, config, primeApi, walletService, payflow, mailer, webPush);
-  const catalogService = createCatalogService(db, config, primeApi, mailer, webPush);
-  const catalogSync = createCatalogSyncService(db, config, primeApi, mailer, webPush);
+  const telegram = createTelegramService(db, config);
+  const walletService = createWalletService(db, config, payflow, mailer, webPush, telegram);
+  const orderService = createOrderService(db, config, primeApi, walletService, payflow, mailer, webPush, telegram);
+  const catalogService = createCatalogService(db, config, primeApi, mailer, webPush, telegram);
+  const catalogSync = createCatalogSyncService(db, config, primeApi, mailer, webPush, telegram);
 
   // Mount signed PayFlow webhook endpoint BEFORE express.json() so HMAC-SHA256 verifies raw bytes.
   app.use(
@@ -151,7 +153,7 @@ function createApp(config, db) {
   app.use('/api/services', createServicesRouter({ db, config, auth, catalogService }));
   app.use('/api/wallet', createWalletRouter({ db, config, auth, walletService }));
   app.use('/api/push', createPushRouter({ config, auth, webPush }));
-  app.use('/api/admin', createAdminRouter({ db, config, primeApi, payflow, auth, orderService, walletService, catalogService, catalogSync }));
+  app.use('/api/admin', createAdminRouter({ db, config, primeApi, payflow, auth, orderService, walletService, catalogService, catalogSync, telegram }));
 
   // Unknown API routes return clean JSON 404.
   app.use('/api', (_req, res) => {
@@ -278,7 +280,7 @@ function createApp(config, db) {
     return res.status(500).json({ status: false, code: 500, error: 'Internal server error.' });
   });
 
-  return { app, primeApi, auth, qrLogin, walletService, orderService, catalogService, catalogSync, mailer, mailQueue };
+  return { app, primeApi, auth, qrLogin, walletService, orderService, catalogService, catalogSync, mailer, mailQueue, webPush, telegram };
 }
 
 module.exports = { createApp };

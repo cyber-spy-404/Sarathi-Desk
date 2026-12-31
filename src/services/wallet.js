@@ -7,8 +7,19 @@ const { PAYMENT_STATUS } = require('../constants');
 const { validateTopupAmount } = require('../validators');
 const { logAudit } = require('./audit');
 
-function createWalletService(db, config, payflow = null, mailer = null, webPush = null) {
+function createWalletService(db, config, payflow = null, mailer = null, webPush = null, telegram = null) {
   function notifyPaymentApproval({ typeLabel, refCode, amountInr, utr = null, userId = null, reason = null }) {
+    let userName = null;
+    let userEmail = null;
+    let userPhone = null;
+    if (userId) {
+      const u = db.prepare('SELECT name, email, phone FROM users WHERE id = ? LIMIT 1').get(userId);
+      if (u) {
+        userName = u.name;
+        userEmail = u.email;
+        userPhone = u.phone;
+      }
+    }
     if (webPush && typeof webPush.notifyAdmins === 'function') {
       const amt = Number(amountInr || 0).toFixed(2);
       webPush
@@ -22,16 +33,31 @@ function createWalletService(db, config, payflow = null, mailer = null, webPush 
         })
         .catch(() => {});
     }
-    if (!mailer || !mailer.enabled || !config.paymentApprovalEmail) return;
-    let userName = null;
-    let userEmail = null;
-    if (userId) {
-      const u = db.prepare('SELECT name, email FROM users WHERE id = ? LIMIT 1').get(userId);
-      if (u) {
-        userName = u.name;
-        userEmail = u.email;
-      }
+    if (telegram && telegram.enabled) {
+      telegram
+        .sendTelegramNotifications(
+          {
+            dedupeKey: utr ? `wallet:utr:${refCode}:${utr}` : `wallet:req:${refCode}`,
+            requestType: 'payment_request',
+            emoji: '💳',
+            title: utr ? 'NEW WALLET PAYMENT SUBMISSION' : 'NEW WALLET TOP-UP REQUEST',
+            requestId: refCode,
+            customerName: userName,
+            customerMobile: userPhone,
+            customerEmail: userEmail,
+            service: typeLabel || 'Wallet Top-Up',
+            status: utr ? 'UTR Submitted — Pending Review' : 'Awaiting Payment / UTR',
+            amountInr,
+            utr,
+            details: reason,
+            source: 'Amar Sarathi Website',
+            adminUrl: `${config.baseUrl}/admin?tab=topups`,
+          },
+          { background: true }
+        )
+        .catch(() => {});
     }
+    if (!mailer || !mailer.enabled || !config.paymentApprovalEmail) return;
     mailer
       .sendPaymentApprovalEmail({
         to: config.paymentApprovalEmail,

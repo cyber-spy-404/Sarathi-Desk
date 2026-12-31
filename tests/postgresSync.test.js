@@ -22,6 +22,7 @@ function createFakePgPool() {
     service_orders: new Map(),
     password_reset_orders: new Map(),
     push_subscriptions: new Map(),
+    telegram_notifications: new Map(),
   };
   let queryCount = 0;
   let failNextCommit = false;
@@ -44,6 +45,7 @@ function createFakePgPool() {
             service_orders: new Map(store.service_orders),
             password_reset_orders: new Map(store.password_reset_orders),
             push_subscriptions: new Map(store.push_subscriptions),
+            telegram_notifications: new Map(store.telegram_notifications),
           };
           return { rows: [] };
         }
@@ -74,11 +76,13 @@ function createFakePgPool() {
         if (q === 'SELECT * FROM service_orders ORDER BY id ASC') return { rows: [...store.service_orders.values()] };
         if (q === 'SELECT * FROM password_reset_orders ORDER BY id ASC') return { rows: [...store.password_reset_orders.values()] };
         if (q === 'SELECT * FROM push_subscriptions ORDER BY id ASC') return { rows: [...store.push_subscriptions.values()] };
+        if (q === 'SELECT * FROM telegram_notifications ORDER BY id ASC') return { rows: [...store.telegram_notifications.values()] };
         if (q === 'SELECT * FROM settings') return { rows: [...store.settings.values()] };
         if (q === 'SELECT * FROM service_settings') return { rows: [...store.service_settings.values()] };
         if (q === 'SELECT * FROM user_service_prices') return { rows: [...store.user_service_prices.values()] };
         if (q === 'DELETE FROM orders') { store.orders.clear(); return { rows: [] }; }
         if (q === 'DELETE FROM service_orders') { store.service_orders.clear(); return { rows: [] }; }
+        if (q === 'DELETE FROM telegram_notifications') { store.telegram_notifications.clear(); return { rows: [] }; }
         if (q === 'DELETE FROM push_subscriptions') { store.push_subscriptions.clear(); return { rows: [] }; }
         if (q === 'DELETE FROM password_reset_orders') { store.password_reset_orders.clear(); return { rows: [] }; }
         if (q.startsWith('INSERT INTO users')) {
@@ -108,6 +112,11 @@ function createFakePgPool() {
         }
         if (q === 'DELETE FROM user_service_prices') {
           store.user_service_prices.clear();
+          return { rows: [] };
+        }
+        if (q.startsWith('INSERT INTO telegram_notifications')) {
+          const [id, dedupe_key, request_type, request_ref, chat_id, message_html, status, attempt_count, max_attempts, next_attempt_at, last_attempt_at, sent_at, telegram_message_id, last_error, created_at, updated_at] = params;
+          store.telegram_notifications.set(Number(id), { id: Number(id), dedupe_key, request_type, request_ref, chat_id, message_html, status, attempt_count, max_attempts, next_attempt_at, last_attempt_at, sent_at, telegram_message_id, last_error, created_at, updated_at });
           return { rows: [] };
         }
         if (q.startsWith('INSERT INTO push_subscriptions')) {

@@ -95,7 +95,7 @@ function formatSyncLog(row) {
  * - Preserves manual admin pauses (`admin_disabled`) independently from upstream status.
  * - Records every sync check and diff inside `catalog_sync_logs`.
  */
-function createCatalogSyncService(db, config, primeApi, mailer = null, webPush = null) {
+function createCatalogSyncService(db, config, primeApi, mailer = null, webPush = null, telegram = null) {
   let inFlightPromise = null;
 
   function getLastSync() {
@@ -337,6 +337,29 @@ function createCatalogSyncService(db, config, primeApi, mailer = null, webPush =
     invalidateServiceOverridesCache(db);
     if (result.userPricesModified) {
       invalidateUserServicePricesCache(db);
+    }
+
+    if (result.switchedToManual.length > 0 && telegram && telegram.enabled) {
+      const names = result.switchedToManual.slice(0, 3).map((s) => s.name || s.slug).join(', ');
+      const extra = result.switchedToManual.length > 3 ? ` +${result.switchedToManual.length - 3} more` : '';
+      telegram
+        .sendTelegramNotifications(
+          {
+            dedupeKey: `pause:${result.log.id}`,
+            requestType: 'provider_paused',
+            emoji: '⚠️',
+            title: 'PROVIDER PAUSED SERVICE',
+            requestId: `SYNC-${result.log.id}`,
+            customerName: 'System Sync',
+            service: `${names}${extra}`,
+            status: 'Auto-Switched to Manual Desk',
+            details: `${result.switchedToManual.length} service(s) paused by provider. Orders now route to Manual Desk Queue.`,
+            source: 'Catalog Sync Scheduler',
+            adminUrl: `${config.baseUrl}/admin?tab=catalog`,
+          },
+          { background: true }
+        )
+        .catch(() => {});
     }
 
     if (result.switchedToManual.length > 0 && webPush && typeof webPush.notifyAdmins === 'function') {

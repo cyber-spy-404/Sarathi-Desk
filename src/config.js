@@ -253,6 +253,12 @@ function createConfig(overrides = {}) {
     vapidPublicKey: (env.VAPID_PUBLIC_KEY || '').trim(),
     vapidPrivateKey: (env.VAPID_PRIVATE_KEY || '').trim(),
     vapidSubject: (env.VAPID_SUBJECT || '').trim(),
+    telegram: Object.freeze({
+      botToken: (env.TELEGRAM_BOT_TOKEN || '').trim(),
+      adminChatIdsRaw: (env.TELEGRAM_ADMIN_CHAT_IDS || '').trim(),
+      timeoutMs: parseIntOrDefault(env.TELEGRAM_TIMEOUT_MS, 8000, 1500),
+      maxRetries: parseIntOrDefault(env.TELEGRAM_MAX_RETRIES, 4, 1),
+    }),
     adminName: (env.ADMIN_NAME || 'Site Admin').trim(),
     adminEmail: (env.ADMIN_EMAIL || 'admin@example.local').trim().toLowerCase(),
     adminPhone: (env.ADMIN_PHONE || '9000000000').trim(),
