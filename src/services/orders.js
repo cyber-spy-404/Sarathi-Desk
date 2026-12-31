@@ -57,7 +57,7 @@ function formatIstTimestamp(iso) {
   }
 }
 
-function createOrderService(db, config, primeApi, walletService = null, payflow = null, mailer = null) {
+function createOrderService(db, config, primeApi, walletService = null, payflow = null, mailer = null, webPush = null) {
   function getManualLlCsvPath() {
     return path.join(config.dataDir, 'exports', MANUAL_LL_CSV_FILENAME);
   }
@@ -349,6 +349,20 @@ function createOrderService(db, config, primeApi, walletService = null, payflow 
     };
   }
   function notifyPaymentApproval({ typeLabel, refCode, amountInr, utr = null, userId = null, reason = null }) {
+    if (webPush && typeof webPush.notifyAdmins === 'function') {
+      const amt = Number(amountInr || 0).toFixed(2);
+      const isReset = /reset/i.test(String(typeLabel || ''));
+      webPush
+        .notifyAdmins({
+          title: `New ${typeLabel || 'Payment Request'} — ₹${amt}`,
+          body: `${refCode}${utr ? ` · UTR ${utr}` : ''}${reason ? ` · ${reason}` : ''}`,
+          url: isReset ? '/admin?tab=resets' : '/admin?tab=queue',
+          tag: `sd-pay-${refCode}`,
+          kind: 'payment_request',
+          urgent: true,
+        })
+        .catch(() => {});
+    }
     if (!mailer || !mailer.enabled || !config.paymentApprovalEmail) return;
     let userName = null;
     let userEmail = null;
@@ -789,6 +803,19 @@ function createOrderService(db, config, primeApi, walletService = null, payflow 
         };
       } catch (err) {
         console.error('[exports] Failed to write manual LL CSV row:', err?.message || err);
+      }
+
+      if (webPush && typeof webPush.notifyAdmins === 'function') {
+        webPush
+          .notifyAdmins({
+            title: `New Manual LL Exam Order — ₹${Number(priceInr || 0).toFixed(2)}`,
+            body: `${orderCode} · ${state} · App ID ${applicationId}`,
+            url: '/admin?tab=manual',
+            tag: `sd-manual-${orderCode}`,
+            kind: 'manual_order',
+            urgent: true,
+          })
+          .catch(() => {});
       }
 
       if (mailer && mailer.enabled) {
@@ -1306,6 +1333,25 @@ function createOrderService(db, config, primeApi, walletService = null, payflow 
          FROM orders o JOIN users u ON u.id = o.user_id WHERE o.id = ?`
       )
       .get(order.id);
+    if (
+      webPush &&
+      typeof webPush.notifyUser === 'function' &&
+      order.order_status !== nextStatus &&
+      (nextStatus === ORDER_STATUS.COMPLETED || nextStatus === ORDER_STATUS.REJECTED)
+    ) {
+      webPush
+        .notifyUser(updated.user_id, {
+          title: nextStatus === ORDER_STATUS.COMPLETED ? `LL Exam Completed — ${updated.order_code}` : `LL Exam Rejected — ${updated.order_code}`,
+          body: nextStatus === ORDER_STATUS.COMPLETED
+            ? 'Your LL Exam order is complete. Open to view your proof screenshot.'
+            : (updated.primeapi_message || 'Order rejected and refunded to your wallet.'),
+          url: '/?tab=orders',
+          tag: `sd-order-${updated.order_code}-${nextStatus}`,
+          kind: 'order_update',
+          urgent: true,
+        })
+        .catch(() => {});
+    }
     return { ok: true, order: formatOrderForClient(updated) };
   }
 
@@ -1764,6 +1810,19 @@ function createOrderService(db, config, primeApi, walletService = null, payflow 
         ip,
       });
 
+      if (webPush && typeof webPush.notifyUser === 'function' && reset.user_id) {
+        webPush
+          .notifyUser(reset.user_id, {
+            title: `Password Reset Sent — ${reset.reset_code}`,
+            body: `A new LL password was sent for App ID ${reset.application_id}.`,
+            url: '/?tab=resets',
+            tag: `sd-reset-sent-${reset.reset_code}`,
+            kind: 'order_update',
+            urgent: false,
+          })
+          .catch(() => {});
+      }
+
       const updated = db
         .prepare(
           `SELECT r.*, o.order_code, u.name AS user_name, u.email AS user_email
@@ -2012,6 +2071,7 @@ function createOrderService(db, config, primeApi, walletService = null, payflow 
         )
         .get(order.id);
       notifyMeta = {
+        userId: updated.user_id,
         userEmail: updated.user_email,
         userName: updated.user_name,
         serviceSlug: 'll-exam-pass',
@@ -2024,6 +2084,18 @@ function createOrderService(db, config, primeApi, walletService = null, payflow 
       };
       return { ok: true, order: formatOrderForClient(updated, { includeAdminFields: true }) };
     });
+    if (res.ok && notifyMeta && webPush && typeof webPush.notifyUser === 'function' && notifyMeta.userId) {
+      webPush
+        .notifyUser(notifyMeta.userId, {
+          title: `LL Exam Completed — ${notifyMeta.orderCode}`,
+          body: notifyMeta.message,
+          url: '/?tab=orders',
+          tag: `sd-order-done-${notifyMeta.orderCode}`,
+          kind: 'order_update',
+          urgent: true,
+        })
+        .catch(() => {});
+    }
     if (res.ok && notifyMeta && mailer && mailer.enabled && notifyMeta.userEmail) {
       mailer
         .sendOrderUpdateEmail({
@@ -2138,6 +2210,7 @@ function createOrderService(db, config, primeApi, walletService = null, payflow 
         )
         .get(order.id);
       notifyMeta = {
+        userId: updated.user_id,
         userEmail: updated.user_email,
         userName: updated.user_name,
         serviceSlug: 'll-exam-pass',
@@ -2155,6 +2228,18 @@ function createOrderService(db, config, primeApi, walletService = null, payflow 
         wallet_balance_inr: newBalance,
       };
     });
+    if (res.ok && notifyMeta && webPush && typeof webPush.notifyUser === 'function' && notifyMeta.userId) {
+      webPush
+        .notifyUser(notifyMeta.userId, {
+          title: `LL Exam ${notifyMeta.statusLabel} — ${notifyMeta.orderCode}`,
+          body: notifyMeta.message,
+          url: '/?tab=orders',
+          tag: `sd-order-rej-${notifyMeta.orderCode}`,
+          kind: 'order_update',
+          urgent: true,
+        })
+        .catch(() => {});
+    }
     if (res.ok && notifyMeta && mailer && mailer.enabled && notifyMeta.userEmail) {
       mailer
         .sendOrderUpdateEmail({

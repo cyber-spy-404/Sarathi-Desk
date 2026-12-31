@@ -6,6 +6,9 @@
   <title>Admin Console — SarathiDesk</title>
   <meta name="description" content="Admin operations console for UPI payment verification, PrimeAPI dispatch, balance monitoring, pricing, and audit logs." />
   <link rel="icon" type="image/png" href="/favicon.png" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="theme-color" content="#1372da" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Ubuntu:ital,wght@0,300;0,400;0,500;0,700;1,300;1,400;1,500;1,700&display=swap" rel="stylesheet" />
@@ -80,6 +83,8 @@
           </div>
           <div class="portal-hero-controls">
             <button id="admAlertsSoundBtn" type="button" class="btn btn-secondary btn-sm" aria-pressed="true" title="Toggle sound and browser notifications for payment requests and service pauses">Alerts: On</button>
+            <button id="admPushBtn" type="button" class="btn btn-secondary btn-sm" aria-pressed="false" title="Enable background push notifications even when this tab is closed">Enable Push</button>
+            <button id="admPushTestBtn" type="button" class="btn btn-secondary btn-sm" hidden>Test Push</button>
             <button id="admHeroTopupBtn" type="button" class="btn btn-primary btn-sm">Top Up Balance</button>
             <button id="adminRefreshAllBtn" type="button" class="btn btn-secondary btn-sm">Refresh Data</button>
           </div>
@@ -398,6 +403,8 @@
   <script src="/js/motion.js?v=20261230a"></script>
   <script src="/js/api.js"></script>
   <script src="/js/ui.js?v=20261227b"></script>
-  <script src="/js/admin.js?v=20261231d"></script>
+  <script src="/js/push-client.js?v=20261231a"></script>
+  <script src="/js/admin.js?v=20261231e"></script>
+  <script src="/js/pwa.js?v=20261227e"></script>
 </body>
 </html>

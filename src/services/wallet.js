@@ -7,8 +7,21 @@ const { PAYMENT_STATUS } = require('../constants');
 const { validateTopupAmount } = require('../validators');
 const { logAudit } = require('./audit');
 
-function createWalletService(db, config, payflow = null, mailer = null) {
+function createWalletService(db, config, payflow = null, mailer = null, webPush = null) {
   function notifyPaymentApproval({ typeLabel, refCode, amountInr, utr = null, userId = null, reason = null }) {
+    if (webPush && typeof webPush.notifyAdmins === 'function') {
+      const amt = Number(amountInr || 0).toFixed(2);
+      webPush
+        .notifyAdmins({
+          title: `New ${typeLabel || 'Payment Request'} — ₹${amt}`,
+          body: `${refCode}${utr ? ` · UTR ${utr}` : ''}${reason ? ` · ${reason}` : ''}`,
+          url: '/admin?tab=topups',
+          tag: `sd-pay-${refCode}`,
+          kind: 'payment_request',
+          urgent: true,
+        })
+        .catch(() => {});
+    }
     if (!mailer || !mailer.enabled || !config.paymentApprovalEmail) return;
     let userName = null;
     let userEmail = null;
@@ -338,6 +351,21 @@ function createWalletService(db, config, payflow = null, mailer = null) {
       return { ok: true, topup: formatTopup(updated, { includeAdminFields: true }), new_balance_inr: newBalance };
     });
 
+    if (result.ok && webPush && typeof webPush.notifyUser === 'function' && result.topup?.user_id) {
+      const amount = Number(result.topup.amount_inr || 0).toFixed(2);
+      const balance = Number(result.new_balance_inr || 0).toFixed(2);
+      webPush
+        .notifyUser(result.topup.user_id, {
+          title: `Wallet Credited — ₹${amount}`,
+          body: `Top-up ${result.topup.topup_code} approved. Balance: ₹${balance}.`,
+          url: '/?tab=wallet',
+          tag: `sd-topup-ok-${result.topup.topup_code}`,
+          kind: 'order_update',
+          urgent: false,
+        })
+        .catch(() => {});
+    }
+
     if (result.ok && mailer && mailer.enabled && result.topup.user_email) {
       const amount = Number(result.topup.amount_inr || 0).toFixed(2);
       const balance = Number(result.new_balance_inr || 0).toFixed(2);
@@ -391,6 +419,7 @@ function createWalletService(db, config, payflow = null, mailer = null) {
         metadata: { reason: cleanReason },
       });
       notifyMeta = {
+        userId: row.user_id,
         to: row.user_email,
         userName: row.user_name || '',
         orderCode: row.topup_code,
@@ -398,6 +427,19 @@ function createWalletService(db, config, payflow = null, mailer = null) {
       };
       return { ok: true };
     });
+
+    if (result.ok && notifyMeta && webPush && typeof webPush.notifyUser === 'function' && notifyMeta.userId) {
+      webPush
+        .notifyUser(notifyMeta.userId, {
+          title: `Wallet Top-Up Rejected — ${notifyMeta.orderCode}`,
+          body: cleanReason,
+          url: '/?tab=wallet',
+          tag: `sd-topup-rej-${notifyMeta.orderCode}`,
+          kind: 'order_update',
+          urgent: true,
+        })
+        .catch(() => {});
+    }
 
     if (result.ok && notifyMeta && mailer && mailer.enabled && notifyMeta.to) {
       mailer

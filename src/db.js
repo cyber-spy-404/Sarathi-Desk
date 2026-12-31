@@ -356,6 +356,21 @@ CREATE TABLE IF NOT EXISTS mail_queue (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_mail_queue_status_next ON mail_queue(status, next_attempt_at, id);
+
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
+  endpoint TEXT NOT NULL UNIQUE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  user_agent TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_push_subs_user ON push_subscriptions(user_id);
+CREATE INDEX IF NOT EXISTS idx_push_subs_role ON push_subscriptions(role);
+
 CREATE TABLE IF NOT EXISTS sync_meta (
   key TEXT PRIMARY KEY,
   value INTEGER NOT NULL DEFAULT 0
@@ -389,6 +404,9 @@ CREATE TRIGGER IF NOT EXISTS trg_sync_svc_orders_del AFTER DELETE ON service_ord
 CREATE TRIGGER IF NOT EXISTS trg_sync_resets_ins AFTER INSERT ON password_reset_orders BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
 CREATE TRIGGER IF NOT EXISTS trg_sync_resets_upd AFTER UPDATE ON password_reset_orders BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
 CREATE TRIGGER IF NOT EXISTS trg_sync_resets_del AFTER DELETE ON password_reset_orders BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
+CREATE TRIGGER IF NOT EXISTS trg_sync_push_subs_ins AFTER INSERT ON push_subscriptions BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
+CREATE TRIGGER IF NOT EXISTS trg_sync_push_subs_upd AFTER UPDATE ON push_subscriptions BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
+CREATE TRIGGER IF NOT EXISTS trg_sync_push_subs_del AFTER DELETE ON push_subscriptions BEGIN UPDATE sync_meta SET value = value + 1 WHERE key = 'rev'; END;
 CREATE INDEX IF NOT EXISTS idx_svc_audit_user_created ON service_audit_logs(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_svc_audit_created ON service_audit_logs(created_at DESC);
 `;

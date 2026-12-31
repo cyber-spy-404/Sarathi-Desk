@@ -238,7 +238,7 @@ test('DELETE /api/admin/users/:id enforces auth, CSRF, admin protection, confirm
 });
 
 test('DELETE /api/admin/users/:id fails closed on durable Postgres error and postgresSync.deleteUser prevents resurrection', async () => {
-  const tables = ['users', 'wallet_topups', 'wallet_transactions', 'settings', 'service_settings', 'user_service_prices', 'orders', 'service_orders', 'password_reset_orders'];
+  const tables = ['users', 'wallet_topups', 'wallet_transactions', 'settings', 'service_settings', 'user_service_prices', 'orders', 'service_orders', 'password_reset_orders', 'push_subscriptions'];
   const store = Object.fromEntries(tables.map((t) => [t, new Map()]));
   let failDelete = false;
 
@@ -264,6 +264,7 @@ test('DELETE /api/admin/users/:id fails closed on durable Postgres error and pos
             const tbl = q.split(' ')[3];
             return { rows: [...store[tbl].values()] };
           }
+          if (q === 'DELETE FROM push_subscriptions') { store.push_subscriptions.clear(); return { rows: [] }; }
           if (q === 'DELETE FROM user_service_prices') { store.user_service_prices.clear(); return { rows: [] }; }
           if (q === 'DELETE FROM password_reset_orders') { store.password_reset_orders.clear(); return { rows: [] }; }
           if (q === 'DELETE FROM service_orders') { store.service_orders.clear(); return { rows: [] }; }
@@ -310,6 +311,11 @@ test('DELETE /api/admin/users/:id fails closed on durable Postgres error and pos
           if (q.startsWith('INSERT INTO service_settings')) {
             const [slug, retail_price_inr, is_enabled, upstream_available, upstream_price_inr, admin_disabled, fulfillment_mode, last_synced_at, updated_at] = params;
             store.service_settings.set(slug, { slug, retail_price_inr, is_enabled, upstream_available, upstream_price_inr, admin_disabled, fulfillment_mode, last_synced_at, updated_at });
+            return { rows: [] };
+          }
+          if (q.startsWith('INSERT INTO push_subscriptions')) {
+            const [id, user_id, role, endpoint, p256dh, auth, user_agent, created_at, updated_at] = params;
+            store.push_subscriptions.set(Number(id), { id: Number(id), user_id: Number(user_id), role, endpoint, p256dh, auth, user_agent, created_at, updated_at });
             return { rows: [] };
           }
           if (q.startsWith('INSERT INTO user_service_prices')) {

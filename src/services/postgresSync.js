@@ -170,6 +170,20 @@ CREATE TABLE IF NOT EXISTS service_orders (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_svc_orders_user_created ON service_orders(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id BIGINT PRIMARY KEY,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL DEFAULT 'user',
+  endpoint TEXT NOT NULL UNIQUE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  user_agent TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_push_subs_user ON push_subscriptions(user_id);
+CREATE INDEX IF NOT EXISTS idx_push_subs_role ON push_subscriptions(role);
 `;
 
 const ORDER_COLS = [
@@ -253,6 +267,7 @@ const SEQUENCE_MAX_SQL = Object.freeze({
   orders: 'SELECT COALESCE(MAX(id), 0) AS max_id FROM orders',
   password_reset_orders: 'SELECT COALESCE(MAX(id), 0) AS max_id FROM password_reset_orders',
   service_orders: 'SELECT COALESCE(MAX(id), 0) AS max_id FROM service_orders',
+  push_subscriptions: 'SELECT COALESCE(MAX(id), 0) AS max_id FROM push_subscriptions',
 });
 
 function resetSqliteSequence(db, tableName) {
@@ -320,10 +335,12 @@ function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2
       const orders = (await client.query('SELECT * FROM orders ORDER BY id ASC')).rows;
       const resets = (await client.query('SELECT * FROM password_reset_orders ORDER BY id ASC')).rows;
       const svcOrders = (await client.query('SELECT * FROM service_orders ORDER BY id ASC')).rows;
+      const pushSubs = (await client.query('SELECT * FROM push_subscriptions ORDER BY id ASC')).rows;
 
       db.exec('PRAGMA foreign_keys = OFF');
       try {
         runInTransaction(db, () => {
+          db.exec('DELETE FROM push_subscriptions');
           db.exec('DELETE FROM password_reset_orders');
           db.exec('DELETE FROM service_orders');
           db.exec('DELETE FROM orders');
@@ -420,12 +437,24 @@ function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2
           const insSvcOrder = db.prepare(buildInsertSql('service_orders', SVC_ORDER_COLS, () => '?'));
           for (const so of svcOrders) insSvcOrder.run(...SVC_ORDER_COLS.map((c) => normalizeVal(c, so[c])));
 
+          const insPushSub = db.prepare(
+            `INSERT INTO push_subscriptions (id, user_id, role, endpoint, p256dh, auth, user_agent, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          );
+          for (const ps of pushSubs) {
+            insPushSub.run(
+              Number(ps.id), Number(ps.user_id), ps.role === 'admin' ? 'admin' : 'user',
+              ps.endpoint, ps.p256dh, ps.auth, ps.user_agent ?? null, ps.created_at, ps.updated_at
+            );
+          }
+
           resetSqliteSequence(db, 'users');
           resetSqliteSequence(db, 'wallet_topups');
           resetSqliteSequence(db, 'wallet_transactions');
           resetSqliteSequence(db, 'orders');
           resetSqliteSequence(db, 'password_reset_orders');
           resetSqliteSequence(db, 'service_orders');
+          resetSqliteSequence(db, 'push_subscriptions');
         });
       } finally {
         db.exec('PRAGMA foreign_keys = ON');
@@ -450,6 +479,7 @@ function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2
     const orders = db.prepare('SELECT * FROM orders ORDER BY id ASC').all();
     const resets = db.prepare('SELECT * FROM password_reset_orders ORDER BY id ASC').all();
     const svcOrders = db.prepare('SELECT * FROM service_orders ORDER BY id ASC').all();
+    const pushSubs = db.prepare('SELECT * FROM push_subscriptions ORDER BY id ASC').all();
 
     const pgNum = (i) => `$${i + 1}`;
     const client = await pool.connect();
@@ -562,6 +592,7 @@ function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2
         );
       }
 
+      await client.query('DELETE FROM push_subscriptions');
       await client.query('DELETE FROM password_reset_orders');
       await client.query('DELETE FROM service_orders');
       await client.query('DELETE FROM orders');
@@ -577,6 +608,13 @@ function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2
       const pgInsSvcOrder = buildInsertSql('service_orders', SVC_ORDER_COLS, pgNum);
       for (const so of svcOrders) {
         await client.query(pgInsSvcOrder, SVC_ORDER_COLS.map((c) => normalizeVal(c, so[c])));
+      }
+      for (const ps of pushSubs) {
+        await client.query(
+          `INSERT INTO push_subscriptions (id, user_id, role, endpoint, p256dh, auth, user_agent, created_at, updated_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+          [ps.id, ps.user_id, ps.role === 'admin' ? 'admin' : 'user', ps.endpoint, ps.p256dh, ps.auth, ps.user_agent ?? null, ps.created_at, ps.updated_at]
+        );
       }
 
       await client.query('COMMIT');
@@ -620,6 +658,7 @@ function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
+        await client.query('DELETE FROM push_subscriptions WHERE user_id = $1', [uid]);
         await client.query('DELETE FROM password_reset_orders WHERE user_id = $1', [uid]);
         await client.query('DELETE FROM service_orders WHERE user_id = $1', [uid]);
         await client.query('DELETE FROM orders WHERE user_id = $1', [uid]);

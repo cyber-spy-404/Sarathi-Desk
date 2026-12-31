@@ -489,11 +489,12 @@ function validateServiceParams(service, rawBody) {
   };
 }
 
-function createCatalogService(db, config, primeApi, mailer = null) {
+function createCatalogService(db, config, primeApi, mailer = null, webPush = null) {
   const filesDir = path.join(config.dataDir, 'service_files');
   fs.mkdirSync(filesDir, { recursive: true });
 
   function notifyOrderUpdate({
+    userId = null,
     userEmail,
     userName,
     serviceSlug,
@@ -506,6 +507,25 @@ function createCatalogService(db, config, primeApi, mailer = null) {
     refundedInr = null,
     ctaLabel = 'View Order Status',
   }) {
+    if (webPush && typeof webPush.notifyUser === 'function') {
+      let targetUid = Number(userId || 0);
+      if (!targetUid && userEmail) {
+        const u = db.prepare('SELECT id FROM users WHERE email = ? LIMIT 1').get(String(userEmail).toLowerCase());
+        targetUid = Number(u?.id || 0);
+      }
+      if (targetUid > 0) {
+        webPush
+          .notifyUser(targetUid, {
+            title: `${serviceName || 'Order'}: ${statusLabel || 'Updated'}`,
+            body: `${orderCode ? `${orderCode} · ` : ''}${message || ''}`.trim(),
+            url: serviceSlug ? `/services/${encodeURIComponent(serviceSlug)}` : '/',
+            tag: `sd-svc-${orderCode || serviceSlug || 'update'}`,
+            kind: 'order_update',
+            urgent: /reject|refund|quote/i.test(String(statusLabel || '')),
+          })
+          .catch(() => {});
+      }
+    }
     if (!mailer || !mailer.enabled || !userEmail) return;
     mailer
       .sendOrderUpdateEmail({
@@ -540,6 +560,19 @@ function createCatalogService(db, config, primeApi, mailer = null) {
     state = null,
     summarySafe = null,
   }) {
+    if (webPush && typeof webPush.notifyAdmins === 'function') {
+      const amtTxt = amountInr !== null && Number(amountInr) > 0 ? ` — ₹${Number(amountInr).toFixed(2)}` : '';
+      webPush
+        .notifyAdmins({
+          title: `${eventLabel || 'New Manual Order'}${amtTxt}`,
+          body: `${serviceName || 'Service'} · ${orderCode || ''}${state ? ` · ${state}` : ''}`.trim(),
+          url: '/admin?tab=manual',
+          tag: `sd-manual-${orderCode || 'new'}`,
+          kind: 'manual_order',
+          urgent: true,
+        })
+        .catch(() => {});
+    }
     if (!mailer || !mailer.enabled || !config.paymentApprovalEmail) return;
     let userName = null;
     let userEmail = null;

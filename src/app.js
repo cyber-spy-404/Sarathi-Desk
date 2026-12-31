@@ -16,6 +16,7 @@ const { createWalletService } = require('./services/wallet');
 const { createOrderService } = require('./services/orders');
 const { createCatalogService } = require('./services/catalog');
 const { createCatalogSyncService } = require('./services/catalogSync');
+const { createWebPushService } = require('./services/webPush');
 const { CATALOG_BY_SLUG } = require('./data/primeapiCatalog');
 const { createAuthRouter } = require('./routes/auth');
 const { createOrdersRouter } = require('./routes/orders');
@@ -23,6 +24,7 @@ const { createServicesRouter } = require('./routes/services');
 const { createWalletRouter } = require('./routes/wallet');
 const { createPayflowWebhookRouter } = require('./routes/webhooks');
 const { createMailRelayRouter } = require('./routes/mailRelay');
+const { createPushRouter } = require('./routes/push');
 const { createAdminRouter } = require('./routes/admin');
 
 function createApp(config, db) {
@@ -77,10 +79,11 @@ function createApp(config, db) {
   const mailQueue = createMailQueueService(db, config);
   const mailer = createMailer(config, { mailQueue });
   app.locals.flushDurableState = () => {};
-  const walletService = createWalletService(db, config, payflow, mailer);
-  const orderService = createOrderService(db, config, primeApi, walletService, payflow, mailer);
-  const catalogService = createCatalogService(db, config, primeApi, mailer);
-  const catalogSync = createCatalogSyncService(db, config, primeApi, mailer);
+  const webPush = createWebPushService(db, config);
+  const walletService = createWalletService(db, config, payflow, mailer, webPush);
+  const orderService = createOrderService(db, config, primeApi, walletService, payflow, mailer, webPush);
+  const catalogService = createCatalogService(db, config, primeApi, mailer, webPush);
+  const catalogSync = createCatalogSyncService(db, config, primeApi, mailer, webPush);
 
   // Mount signed PayFlow webhook endpoint BEFORE express.json() so HMAC-SHA256 verifies raw bytes.
   app.use(
@@ -90,6 +93,7 @@ function createApp(config, db) {
 
   // Tight JSON body limits on endpoints that never accept file uploads (memory/DoS defense).
   app.use(['/api/auth', '/api/admin-auth', '/api/wallet'], express.json({ limit: '32kb' }));
+  app.use('/api/push', express.json({ limit: '8kb' }));
   app.use('/api/mail-relay', express.json({ limit: '64kb' }));
   // Compressed base64 photo upload up to 5 MB raw (~6.7 MB base64).
   app.use(express.json({ limit: '8mb' }));
@@ -129,7 +133,7 @@ function createApp(config, db) {
 
   // Flush durable state (users, wallet ledger, orders) to Neon Postgres immediately after
   // successful mutations so zero paid debits or orders are lost on Render Free restarts.
-  app.use(['/api/wallet', '/api/orders', '/api/services', '/api/admin', '/api/webhooks'], (req, res, next) => {
+  app.use(['/api/wallet', '/api/orders', '/api/services', '/api/push', '/api/admin', '/api/webhooks'], (req, res, next) => {
     const m = req.method;
     if (m === 'POST' || m === 'PUT' || m === 'PATCH' || m === 'DELETE') {
       res.on('finish', () => {
@@ -146,6 +150,7 @@ function createApp(config, db) {
   app.use('/api/orders', createOrdersRouter({ db, config, auth, orderService }));
   app.use('/api/services', createServicesRouter({ db, config, auth, catalogService }));
   app.use('/api/wallet', createWalletRouter({ db, config, auth, walletService }));
+  app.use('/api/push', createPushRouter({ config, auth, webPush }));
   app.use('/api/admin', createAdminRouter({ db, config, primeApi, payflow, auth, orderService, walletService, catalogService, catalogSync }));
 
   // Unknown API routes return clean JSON 404.

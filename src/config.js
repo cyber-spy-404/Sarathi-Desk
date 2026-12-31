@@ -250,6 +250,9 @@ function createConfig(overrides = {}) {
       const digits = String(env.SUPPORT_WHATSAPP_NUMBER || '918101683164').replace(/\D/g, '');
       return /^[1-9]\d{9,14}$/.test(digits) ? digits : '';
     })(),
+    vapidPublicKey: (env.VAPID_PUBLIC_KEY || '').trim(),
+    vapidPrivateKey: (env.VAPID_PRIVATE_KEY || '').trim(),
+    vapidSubject: (env.VAPID_SUBJECT || '').trim(),
     adminName: (env.ADMIN_NAME || 'Site Admin').trim(),
     adminEmail: (env.ADMIN_EMAIL || 'admin@example.local').trim().toLowerCase(),
     adminPhone: (env.ADMIN_PHONE || '9000000000').trim(),

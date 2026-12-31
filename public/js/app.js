@@ -1023,6 +1023,68 @@
     );
 
     const bodyNodes = [headRow];
+    if (window.SDPush && window.SDPush.isSupported()) {
+      const pushStatus = el('span', { class: 'muted', style: 'font-size:12.5px;', text: 'Checking push status…' });
+      const pushToggleBtn = el('button', { type: 'button', class: 'btn btn-primary btn-sm', text: 'Enable Push', disabled: true });
+      const pushTestBtn = el('button', { type: 'button', class: 'btn btn-secondary btn-sm', text: 'Test', hidden: true });
+      const refreshPushBar = async () => {
+        const st = await window.SDPush.getState();
+        pushToggleBtn.disabled = false;
+        if (st.subscribed) {
+          pushStatus.textContent = 'Push alerts active on this device.';
+          pushToggleBtn.textContent = 'Disable';
+          pushToggleBtn.className = 'btn btn-secondary btn-sm';
+          pushTestBtn.hidden = false;
+        } else if (st.permission === 'denied') {
+          pushStatus.textContent = 'Blocked in browser settings. Enable site notifications to get updates.';
+          pushToggleBtn.textContent = 'Blocked';
+          pushToggleBtn.disabled = true;
+          pushTestBtn.hidden = true;
+        } else {
+          pushStatus.textContent = 'Get instant OS notifications when your order completes or wallet updates.';
+          pushToggleBtn.textContent = 'Enable Push';
+          pushToggleBtn.className = 'btn btn-primary btn-sm';
+          pushTestBtn.hidden = true;
+        }
+      };
+      pushToggleBtn.addEventListener('click', async () => {
+        pushToggleBtn.disabled = true;
+        try {
+          const cur = await window.SDPush.getState();
+          if (cur.subscribed) {
+            await window.SDPush.unsubscribe();
+            toast('Push notifications disabled.', 'info', 3000);
+          } else {
+            await window.SDPush.subscribe();
+            toast('Push notifications enabled!', 'success', 4000);
+          }
+        } catch (err) {
+          toast(err.message || 'Could not update push settings.', 'danger', 5000);
+        } finally {
+          await refreshPushBar();
+        }
+      });
+      pushTestBtn.addEventListener('click', async () => {
+        pushTestBtn.disabled = true;
+        try {
+          const r = await window.SDPush.sendTest();
+          toast(r.sent > 0 ? 'Test notification sent!' : 'Could not deliver test push.', r.sent > 0 ? 'success' : 'warn', 4000);
+        } catch (err) {
+          toast(err.message || 'Test push failed.', 'danger', 4500);
+        } finally {
+          pushTestBtn.disabled = false;
+        }
+      });
+      bodyNodes.push(
+        el(
+          'div',
+          { class: 'banner banner-info', style: 'justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:0;' },
+          pushStatus,
+          el('div', { class: 'cell-actions' }, pushToggleBtn, pushTestBtn)
+        )
+      );
+      refreshPushBar();
+    }
     if (!list.length) {
       bodyNodes.push(
         renderEmptyState({
@@ -2584,6 +2646,17 @@
 
   async function init() {
     wireEvents();
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', (evt) => {
+        const msg = evt.data;
+        if (!msg || !state.user) return;
+        if (msg.type === 'sd-push-event') {
+          if (msg.title) toast(msg.body ? `${msg.title} — ${msg.body}` : msg.title, 'info', 6000);
+          loadOrders(false);
+          loadWallet();
+        }
+      });
+    }
     // Kick off catalog prefetch in parallel with config + session bootstrap to eliminate boot waterfall.
     if (window.SDServicesNav && typeof window.SDServicesNav.fetchCatalogOnce === 'function') {
       window.SDServicesNav.fetchCatalogOnce();

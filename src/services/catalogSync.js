@@ -95,7 +95,7 @@ function formatSyncLog(row) {
  * - Preserves manual admin pauses (`admin_disabled`) independently from upstream status.
  * - Records every sync check and diff inside `catalog_sync_logs`.
  */
-function createCatalogSyncService(db, config, primeApi, mailer = null) {
+function createCatalogSyncService(db, config, primeApi, mailer = null, webPush = null) {
   let inFlightPromise = null;
 
   function getLastSync() {
@@ -337,6 +337,21 @@ function createCatalogSyncService(db, config, primeApi, mailer = null) {
     invalidateServiceOverridesCache(db);
     if (result.userPricesModified) {
       invalidateUserServicePricesCache(db);
+    }
+
+    if (result.switchedToManual.length > 0 && webPush && typeof webPush.notifyAdmins === 'function') {
+      const names = result.switchedToManual.slice(0, 3).map((s) => s.name || s.slug).join(', ');
+      const extra = result.switchedToManual.length > 3 ? ` +${result.switchedToManual.length - 3} more` : '';
+      webPush
+        .notifyAdmins({
+          title: `${result.switchedToManual.length} Service${result.switchedToManual.length === 1 ? '' : 's'} Switched to Manual`,
+          body: `Provider paused: ${names}${extra}. Routing to Manual Desk Queue.`,
+          url: '/admin?tab=catalog',
+          tag: `sd-pause-${result.log.id}`,
+          kind: 'provider_paused',
+          urgent: true,
+        })
+        .catch(() => {});
     }
 
     if (

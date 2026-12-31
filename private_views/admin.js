@@ -376,6 +376,59 @@
     btn.setAttribute('aria-pressed', muted ? 'false' : 'true');
   }
 
+  async function syncPushUi() {
+    const pushBtn = $('admPushBtn');
+    const testBtn = $('admPushTestBtn');
+    if (!pushBtn) return;
+    if (!window.SDPush || !window.SDPush.isSupported()) {
+      pushBtn.textContent = 'Push N/A';
+      pushBtn.disabled = true;
+      pushBtn.setAttribute('aria-pressed', 'false');
+      if (testBtn) testBtn.hidden = true;
+      return;
+    }
+    const st = await window.SDPush.getState();
+    pushBtn.disabled = false;
+    if (st.subscribed) {
+      pushBtn.textContent = 'Push: On';
+      pushBtn.setAttribute('aria-pressed', 'true');
+      pushBtn.title = 'Background push notifications active (click to turn off)';
+      if (testBtn) testBtn.hidden = false;
+    } else if (st.permission === 'denied') {
+      pushBtn.textContent = 'Push Blocked';
+      pushBtn.setAttribute('aria-pressed', 'false');
+      pushBtn.title = 'Allow notifications in browser site settings to receive background alerts';
+      if (testBtn) testBtn.hidden = true;
+    } else {
+      pushBtn.textContent = 'Enable Push';
+      pushBtn.setAttribute('aria-pressed', 'false');
+      pushBtn.title = 'Enable background push notifications even when this tab is closed';
+      if (testBtn) testBtn.hidden = true;
+    }
+  }
+
+  function applyAdminTabFromUrl(urlStr) {
+    try {
+      const parsed = new URL(urlStr || window.location.href, window.location.origin);
+      const tab = (parsed.searchParams.get('tab') || '').toLowerCase();
+      const map = {
+        queue: 'admTabQueue',
+        manual: 'admTabManual',
+        topups: 'admTabTopups',
+        orders: 'admTabOrders',
+        resets: 'admTabResets',
+        settings: 'admTabSettings',
+        catalog: 'admTabCatalog',
+        audit: 'admTabAudit',
+        users: 'admTabUsers',
+      };
+      const btnId = map[tab];
+      if (btnId && $(btnId)) $(btnId).click();
+    } catch {
+      // Ignore malformed URLs.
+    }
+  }
+
   function renderUpstreamManualBanner(data) {
     const banner = $('upstreamManualBanner');
     if (!banner) return;
@@ -543,6 +596,8 @@
     $('adminAppSection').hidden = false;
     $('adminLogoutBtn').hidden = false;
     syncSoundToggleUi();
+    syncPushUi();
+    applyAdminTabFromUrl(window.location.href);
     startAlertsPolling();
     if (window.SDMotion) window.SDMotion.refreshReveals();
   }
@@ -3814,6 +3869,62 @@
           toast('Alert sound enabled.', 'success', 3000);
         } else {
           toast('Alert sound muted.', 'info', 2500);
+        }
+      });
+    }
+    const pushBtn = $('admPushBtn');
+    const pushTestBtn = $('admPushTestBtn');
+    if (pushBtn) {
+      pushBtn.addEventListener('click', async () => {
+        if (!window.SDPush) return;
+        pushBtn.disabled = true;
+        try {
+          const current = await window.SDPush.getState();
+          if (current.subscribed) {
+            await window.SDPush.unsubscribe();
+            toast('Background push notifications turned off for this device.', 'info', 3500);
+          } else {
+            await window.SDPush.subscribe();
+            playPaymentRequestChime();
+            toast('Background push alerts enabled on this device!', 'success', 4500);
+          }
+        } catch (err) {
+          toast(err.message || 'Could not update push notifications.', 'danger', 6000);
+        } finally {
+          await syncPushUi();
+        }
+      });
+    }
+    if (pushTestBtn) {
+      pushTestBtn.addEventListener('click', async () => {
+        if (!window.SDPush) return;
+        pushTestBtn.disabled = true;
+        try {
+          const r = await window.SDPush.sendTest();
+          if (r.sent > 0) {
+            toast('Test push notification sent!', 'success', 3500);
+          } else {
+            toast('Could not deliver test push. Try toggling Push off and back on.', 'warn', 5000);
+          }
+        } catch (err) {
+          toast(err.message || 'Test push failed.', 'danger', 5000);
+        } finally {
+          pushTestBtn.disabled = false;
+        }
+      });
+    }
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', (evt) => {
+        const msg = evt.data;
+        if (!msg || !state.user) return;
+        if (msg.type === 'sd-push-event') {
+          if (msg.kind === 'provider_paused') playProviderPauseChime();
+          else playPaymentRequestChime();
+          if (msg.title) toast(msg.body ? `${msg.title} — ${msg.body}` : msg.title, msg.kind === 'provider_paused' ? 'warn' : 'info', 8000);
+          checkProviderAlerts();
+          refreshAll();
+        } else if (msg.type === 'sd-push-navigate' && msg.url) {
+          applyAdminTabFromUrl(msg.url);
         }
       });
     }
