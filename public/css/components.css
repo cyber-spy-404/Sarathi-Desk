@@ -5376,8 +5376,23 @@ a.feat-card {
 
 .support-grid {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-3);
+}
+
+@media (min-width: 720px) and (max-width: 959px) {
+  .support-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .support-grid > .support-link:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 960px) {
+  .support-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .support-link {
@@ -5439,6 +5454,12 @@ a.feat-card {
   border: 1px solid var(--accent-border);
 }
 
+.support-icon.is-telegram {
+  background: rgba(14, 165, 233, 0.14);
+  color: #0369a1;
+  border: 1px solid rgba(3, 105, 161, 0.24);
+}
+
 :root[data-theme='dark'] .support-icon.is-whatsapp {
   background: rgba(34, 197, 94, 0.16);
   color: #4ade80;
@@ -5448,6 +5469,12 @@ a.feat-card {
 :root[data-theme='dark'] .support-icon.is-email {
   background: rgba(56, 189, 248, 0.14);
   color: #7dd3fc;
+  border-color: rgba(125, 211, 252, 0.28);
+}
+
+:root[data-theme='dark'] .support-icon.is-telegram {
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
   border-color: rgba(125, 211, 252, 0.28);
 }
 
@@ -5501,6 +5528,12 @@ a.feat-card {
   border-color: var(--accent-border);
 }
 
+.support-cta.is-telegram {
+  background: #e0f2fe;
+  color: #0c4a6e;
+  border-color: rgba(3, 105, 161, 0.24);
+}
+
 :root[data-theme='dark'] .support-cta.is-whatsapp {
   background: rgba(34, 197, 94, 0.2);
   color: #86efac;
@@ -5513,14 +5546,30 @@ a.feat-card {
   border-color: rgba(125, 211, 252, 0.32);
 }
 
+:root[data-theme='dark'] .support-cta.is-telegram {
+  background: rgba(56, 189, 248, 0.16);
+  color: #bae6fd;
+  border-color: rgba(125, 211, 252, 0.3);
+}
+
 .nav-drawer-icon.is-whatsapp {
   background: rgba(22, 163, 74, 0.14);
   color: #15803d;
 }
 
+.nav-drawer-icon.is-telegram {
+  background: rgba(14, 165, 233, 0.14);
+  color: #0369a1;
+}
+
 :root[data-theme='dark'] .nav-drawer-icon.is-whatsapp {
   background: rgba(34, 197, 94, 0.18);
   color: #4ade80;
+}
+
+:root[data-theme='dark'] .nav-drawer-icon.is-telegram {
+  background: rgba(56, 189, 248, 0.16);
+  color: #38bdf8;
 }
 
 @media (max-width: 640px) {

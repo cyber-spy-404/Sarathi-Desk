@@ -46,6 +46,7 @@
     close: ['M18 6L6 18M6 6l12 12'],
     search: ['M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16z', 'M21 21l-4.35-4.35'],
     whatsapp: ['M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z'],
+    telegram: ['M22 2L11 13', 'M22 2l-7 20-4-9-9-4 20-7z'],
     mail: ['M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z', 'M22 6l-10 7L2 6'],
   };
 
@@ -510,6 +511,32 @@
           },
           el('span', { class: 'nav-drawer-icon is-whatsapp', 'aria-hidden': 'true' }, svgIcon(UI_ICONS.whatsapp, 18)),
           el('span', { class: 'nav-drawer-label', text: 'WhatsApp Support' }),
+          svgIcon(UI_ICONS.chevronRight, 16)
+        ),
+        el(
+          'a',
+          {
+            class: 'nav-drawer-item',
+            href: 'https://t.me/+GBlQorx08iZiYWJl',
+            target: '_blank',
+            rel: 'noopener noreferrer',
+            onClick: () => closeDrawer(),
+          },
+          el('span', { class: 'nav-drawer-icon is-telegram', 'aria-hidden': 'true' }, svgIcon(UI_ICONS.telegram, 18)),
+          el('span', { class: 'nav-drawer-label', text: 'Telegram Group' }),
+          svgIcon(UI_ICONS.chevronRight, 16)
+        ),
+        el(
+          'a',
+          {
+            class: 'nav-drawer-item',
+            href: 'https://t.me/amarsarathiud',
+            target: '_blank',
+            rel: 'noopener noreferrer',
+            onClick: () => closeDrawer(),
+          },
+          el('span', { class: 'nav-drawer-icon is-telegram', 'aria-hidden': 'true' }, svgIcon(UI_ICONS.telegram, 18)),
+          el('span', { class: 'nav-drawer-label', text: 'Telegram DM (@amarsarathiud)' }),
           svgIcon(UI_ICONS.chevronRight, 16)
         )
       ),
