@@ -175,8 +175,11 @@
   const SOUND_MUTED_KEY = 'sd_adm_sound_muted';
   const SEEN_PAUSE_EVENT_KEY = 'sd_adm_seen_pause_event';
   const DISMISSED_PAUSE_EVENT_KEY = 'sd_adm_dismissed_pause_event';
+  const SEEN_PAYMENT_KEYS_KEY = 'sd_adm_seen_payment_keys';
+  const DISMISSED_PAYMENT_KEY = 'sd_adm_dismissed_payment_key';
   let alertAudioCtx = null;
   let alertsPollTimer = null;
+  let hasBaselineAlertCheck = false;
 
   function isAlertSoundMuted() {
     try {
@@ -198,23 +201,19 @@
     }
   }
 
-  function playProviderPauseChime() {
+  function playChimeNotes(notes, type = 'triangle', peakGain = 0.14) {
     if (isAlertSoundMuted()) return;
     try {
       const ctx = unlockAlertAudio();
       if (!ctx) return;
       const now = ctx.currentTime;
-      const notes = [
-        [880, 0, 0.16],
-        [1174.66, 0.14, 0.2],
-      ];
       for (const [freq, startOffset, dur] of notes) {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
-        osc.type = 'triangle';
+        osc.type = type;
         osc.frequency.setValueAtTime(freq, now + startOffset);
         gain.gain.setValueAtTime(0.0001, now + startOffset);
-        gain.gain.exponentialRampToValueAtTime(0.14, now + startOffset + 0.02);
+        gain.gain.exponentialRampToValueAtTime(peakGain, now + startOffset + 0.02);
         gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + dur);
         osc.connect(gain);
         gain.connect(ctx.destination);
@@ -224,6 +223,149 @@
     } catch {
       // Ignore Web Audio blocks when no user gesture has occurred yet.
     }
+  }
+
+  function playProviderPauseChime() {
+    playChimeNotes(
+      [
+        [880, 0, 0.16],
+        [1174.66, 0.14, 0.2],
+      ],
+      'triangle',
+      0.14
+    );
+  }
+
+  function playPaymentRequestChime() {
+    playChimeNotes(
+      [
+        [1046.5, 0, 0.14],
+        [1318.51, 0.11, 0.16],
+        [1567.98, 0.22, 0.24],
+      ],
+      'sine',
+      0.18
+    );
+  }
+
+  function readSeenPaymentKeys() {
+    try {
+      const raw = localStorage.getItem(SEEN_PAYMENT_KEYS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((k) => typeof k === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveSeenPaymentKeys(keys) {
+    try {
+      const unique = Array.from(new Set(keys)).slice(-200);
+      localStorage.setItem(SEEN_PAYMENT_KEYS_KEY, JSON.stringify(unique));
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+
+  function formatPaymentKindLabel(kind) {
+    if (kind === 'wallet_topup') return 'Wallet Top-up';
+    if (kind === 'll_order') return 'LL Exam Payment';
+    if (kind === 'password_reset') return 'Password Reset Payment';
+    return 'Payment Request';
+  }
+
+  function renderPendingPaymentBanner(pending) {
+    const banner = $('pendingPaymentBanner');
+    if (!banner) return;
+    clear(banner);
+    const total = Number(pending?.total_count || 0);
+    const latestKey = pending?.latest_key ? String(pending.latest_key) : '';
+    let dismissedKey = '';
+    try {
+      dismissedKey = localStorage.getItem(DISMISSED_PAYMENT_KEY) || '';
+    } catch {
+      dismissedKey = '';
+    }
+    if (total <= 0 || (latestKey && dismissedKey === latestKey)) {
+      banner.hidden = true;
+      return;
+    }
+
+    const parts = [];
+    const topupsCount = Number(pending?.wallet_topups_count || 0);
+    const ordersCount = Number(pending?.orders_count || 0);
+    const resetsCount = Number(pending?.resets_count || 0);
+    if (topupsCount > 0) parts.push(`${topupsCount} Wallet Top-up${topupsCount === 1 ? '' : 's'}`);
+    if (ordersCount > 0) parts.push(`${ordersCount} Order Payment${ordersCount === 1 ? '' : 's'}`);
+    if (resetsCount > 0) parts.push(`${resetsCount} Password Reset${resetsCount === 1 ? '' : 's'}`);
+
+    const actions = [];
+    if (topupsCount > 0) {
+      actions.push(
+        el('button', {
+          type: 'button',
+          class: 'btn btn-secondary btn-sm',
+          text: 'Wallet Top-ups',
+          onClick: () => {
+            const tab = $('admTabTopups');
+            if (tab) tab.click();
+          },
+        })
+      );
+    }
+    if (ordersCount > 0) {
+      actions.push(
+        el('button', {
+          type: 'button',
+          class: 'btn btn-secondary btn-sm',
+          text: 'Payment Queue',
+          onClick: () => {
+            const tab = $('admTabQueue');
+            if (tab) tab.click();
+          },
+        })
+      );
+    }
+    if (resetsCount > 0) {
+      actions.push(
+        el('button', {
+          type: 'button',
+          class: 'btn btn-secondary btn-sm',
+          text: 'Password Resets',
+          onClick: () => {
+            const tab = $('admTabResets');
+            if (tab) tab.click();
+          },
+        })
+      );
+    }
+    actions.push(
+      el('button', {
+        type: 'button',
+        class: 'btn btn-ghost btn-sm',
+        text: 'Dismiss',
+        onClick: () => {
+          try {
+            if (latestKey) localStorage.setItem(DISMISSED_PAYMENT_KEY, latestKey);
+          } catch {
+            // Ignore storage errors.
+          }
+          banner.hidden = true;
+        },
+      })
+    );
+
+    banner.appendChild(
+      el(
+        'div',
+        { class: 'row-between', style: 'gap:10px;flex-wrap:wrap;width:100%;align-items:center;' },
+        el('span', {
+          text: `Payment verification needed: ${parts.join(' · ') || `${total} pending request${total === 1 ? '' : 's'}`}.`,
+        }),
+        el('div', { class: 'cell-actions' }, ...actions)
+      )
+    );
+    banner.hidden = false;
   }
 
   function syncSoundToggleUi() {
@@ -299,7 +441,53 @@
     try {
       const res = await request('/api/admin/alerts');
       const data = res.data || {};
+      const wasBaseline = hasBaselineAlertCheck;
+      hasBaselineAlertCheck = true;
+
       renderUpstreamManualBanner(data);
+
+      const pending = data.pending_payments || null;
+      renderPendingPaymentBanner(pending);
+      if (pending && Array.isArray(pending.keys) && pending.keys.length > 0) {
+        const seenKeys = readSeenPaymentKeys();
+        const seenSet = new Set(seenKeys);
+        const newKeys = pending.keys.filter((k) => !seenSet.has(k));
+        if (newKeys.length > 0) {
+          saveSeenPaymentKeys([...seenKeys, ...newKeys]);
+          try {
+            localStorage.removeItem(DISMISSED_PAYMENT_KEY);
+          } catch {
+            // Ignore storage errors.
+          }
+          renderPendingPaymentBanner(pending);
+          const items = Array.isArray(pending.items) ? pending.items : [];
+          const newItems = items.filter((it) => newKeys.includes(it.key));
+          let payMsg;
+          if (newKeys.length === 1 && newItems[0]) {
+            const it = newItems[0];
+            payMsg = `New ${formatPaymentKindLabel(it.kind)}: ${formatInr(it.amount_inr)} (${it.code})`;
+          } else {
+            const sum = newItems.reduce((acc, it) => acc + Number(it.amount_inr || 0), 0);
+            payMsg =
+              sum > 0
+                ? `${newKeys.length} new payment requests awaiting verification (${formatInr(sum)})`
+                : `${newKeys.length} new payment request${newKeys.length === 1 ? '' : 's'} awaiting verification`;
+          }
+          toast(payMsg, 'info', 10000);
+          playPaymentRequestChime();
+          if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+            try {
+              new Notification('New Payment Request — SarathiDesk', {
+                body: payMsg,
+                tag: `sd-payment-${pending.latest_key || newKeys[0]}`,
+              });
+            } catch {
+              // Ignore browser Notification failures.
+            }
+          }
+          if (wasBaseline) refreshAll();
+        }
+      }
 
       const eventId = data.latest_switched_event_id ? String(data.latest_switched_event_id) : '';
       const switched = Array.isArray(data.latest_switched_items) ? data.latest_switched_items : [];
@@ -342,10 +530,11 @@
 
   function startAlertsPolling() {
     if (alertsPollTimer) clearInterval(alertsPollTimer);
+    hasBaselineAlertCheck = false;
     checkProviderAlerts();
     alertsPollTimer = setInterval(() => {
       if (state.user && !document.hidden) checkProviderAlerts();
-    }, 30000);
+    }, 15000);
   }
 
   function showApp() {
@@ -3618,7 +3807,7 @@
         syncSoundToggleUi();
         if (!nextMuted) {
           unlockAlertAudio();
-          playProviderPauseChime();
+          playPaymentRequestChime();
           if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
             Notification.requestPermission().catch(() => {});
           }

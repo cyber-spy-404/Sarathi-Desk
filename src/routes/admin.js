@@ -87,6 +87,60 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
       }
     }
 
+    const pendingTopups = db
+      .prepare(
+        `SELECT id, topup_code AS code, amount_inr, COALESCE(payment_submitted_at, updated_at, created_at) AS submitted_at
+         FROM wallet_topups
+         WHERE payment_status = 'SUBMITTED'
+         ORDER BY COALESCE(payment_submitted_at, updated_at, created_at) DESC, id DESC`
+      )
+      .all();
+    const pendingOrders = db
+      .prepare(
+        `SELECT id, order_code AS code, price_charged_inr AS amount_inr, COALESCE(payment_submitted_at, updated_at, created_at) AS submitted_at
+         FROM orders
+         WHERE order_status = 'PAYMENT_SUBMITTED'
+         ORDER BY COALESCE(payment_submitted_at, updated_at, created_at) DESC, id DESC`
+      )
+      .all();
+    const pendingResets = db
+      .prepare(
+        `SELECT id, reset_code AS code, price_charged_inr AS amount_inr, COALESCE(payment_submitted_at, updated_at, created_at) AS submitted_at
+         FROM password_reset_orders
+         WHERE status = 'PAYMENT_SUBMITTED'
+         ORDER BY COALESCE(payment_submitted_at, updated_at, created_at) DESC, id DESC`
+      )
+      .all();
+
+    const combinedPayments = [
+      ...pendingTopups.map((r) => ({
+        key: `topup:${r.id}`,
+        kind: 'wallet_topup',
+        code: r.code,
+        amount_inr: Math.round(Number(r.amount_inr || 0) * 100) / 100,
+        submitted_at: r.submitted_at || null,
+      })),
+      ...pendingOrders.map((r) => ({
+        key: `order:${r.id}`,
+        kind: 'll_order',
+        code: r.code,
+        amount_inr: Math.round(Number(r.amount_inr || 0) * 100) / 100,
+        submitted_at: r.submitted_at || null,
+      })),
+      ...pendingResets.map((r) => ({
+        key: `reset:${r.id}`,
+        kind: 'password_reset',
+        code: r.code,
+        amount_inr: Math.round(Number(r.amount_inr || 0) * 100) / 100,
+        submitted_at: r.submitted_at || null,
+      })),
+    ].sort((a, b) => {
+      const ta = a.submitted_at ? Date.parse(a.submitted_at) || 0 : 0;
+      const tb = b.submitted_at ? Date.parse(b.submitted_at) || 0 : 0;
+      if (tb !== ta) return tb - ta;
+      return b.key.localeCompare(a.key);
+    });
+
     return res.json({
       status: true,
       data: {
@@ -94,6 +148,15 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
         latest_switched_event_id: latestSwitchedEventId,
         latest_switched_items: latestSwitchedItems,
         latest_switched_at: latestSwitchedAt,
+        pending_payments: {
+          total_count: combinedPayments.length,
+          wallet_topups_count: pendingTopups.length,
+          orders_count: pendingOrders.length,
+          resets_count: pendingResets.length,
+          latest_key: combinedPayments[0]?.key || null,
+          keys: combinedPayments.slice(0, 200).map((it) => it.key),
+          items: combinedPayments.slice(0, 20),
+        },
       },
     });
   });
