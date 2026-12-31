@@ -1323,6 +1323,60 @@ img {
   box-shadow: var(--glass-highlight), var(--shadow-xs);
 }
 
+/* Symmetrical grid for the 10 Admin Console tabs (2x5 mobile/tablet, 5x2 desktop) */
+.tabs.tabs-grid-admin {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 6px;
+  align-items: stretch;
+}
+
+.tabs.tabs-grid-admin > .tab-btn {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 12px;
+  border-radius: calc(var(--r-md) - 7px);
+  justify-content: space-between;
+  text-align: left;
+  gap: 6px;
+  white-space: normal;
+  line-height: 1.25;
+}
+
+.tabs.tabs-grid-admin > .tab-btn .tab-count {
+  flex-shrink: 0;
+}
+
+@media (max-width: 359px) {
+  .tabs.tabs-grid-admin {
+    gap: 4px;
+    padding: 4px;
+  }
+  .tabs.tabs-grid-admin > .tab-btn {
+    padding: 8px 8px;
+    font-size: 11.5px;
+    gap: 4px;
+  }
+}
+
+@media (min-width: 900px) {
+  .tabs.tabs-grid-admin {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .tabs.tabs-grid-admin > .tab-btn {
+    min-height: 40px;
+    padding: 8px 12px;
+  }
+}
+
+@media (pointer: coarse) {
+  .tabs.tabs-grid-admin > .tab-btn {
+    min-height: 44px;
+  }
+}
+
 .tab-btn {
   min-height: 36px;
   padding: 0 var(--sp-4);
