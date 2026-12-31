@@ -972,26 +972,27 @@ function createOrderService(db, config, primeApi, walletService = null, payflow 
     }
 
     const latest = db.prepare('SELECT * FROM orders WHERE id = ?').get(created.id);
-    if (telegram && telegram.enabled && dispatched.ok) {
+    if (telegram && telegram.enabled) {
       const u = db.prepare('SELECT name, email, phone FROM users WHERE id = ? LIMIT 1').get(userId);
+      const isFailed = !dispatched.ok;
       telegram
         .sendTelegramNotifications(
           {
-            dedupeKey: `ll_order:${orderCode}`,
-            requestType: 'service_order',
-            emoji: '🔔',
-            title: 'NEW LL EXAM ORDER',
+            dedupeKey: isFailed ? `ll_fail:${orderCode}` : `ll_order:${orderCode}`,
+            requestType: isFailed ? 'submission_failed' : 'service_order',
+            emoji: isFailed ? '🚨' : '🔔',
+            title: isFailed ? 'LL EXAM DISPATCH FAILED' : 'NEW LL EXAM ORDER',
             requestId: orderCode,
             customerName: u?.name || null,
             customerMobile: u?.phone || null,
             customerEmail: u?.email || null,
             service: 'LL Exam Pass',
-            status: latest?.order_status || 'Pending',
+            status: isFailed ? 'SUBMISSION_FAILED (Needs Retry)' : (latest?.order_status || 'Pending'),
             amountInr: priceInr,
             state,
-            details: `Application ID ${applicationId}`,
+            details: isFailed ? (dispatched.error || 'Upstream dispatch failed') : `Application ID ${applicationId}`,
             source: 'Amar Sarathi Website',
-            adminUrl: `${config.baseUrl}/admin?tab=orders`,
+            adminUrl: `${config.baseUrl}/admin?tab=queue`,
           },
           { background: true }
         )
@@ -1409,6 +1410,36 @@ function createOrderService(db, config, primeApi, walletService = null, payflow 
          FROM orders o JOIN users u ON u.id = o.user_id WHERE o.id = ?`
       )
       .get(order.id);
+    if (
+      telegram &&
+      telegram.enabled &&
+      order.order_status !== nextStatus &&
+      (nextStatus === ORDER_STATUS.COMPLETED || nextStatus === ORDER_STATUS.REJECTED)
+    ) {
+      const isDone = nextStatus === ORDER_STATUS.COMPLETED;
+      telegram
+        .sendTelegramNotifications(
+          {
+            dedupeKey: `ll_status:${updated.order_code}:${nextStatus}`,
+            requestType: 'order_outcome',
+            emoji: isDone ? '✅' : '❌',
+            title: isDone ? 'LL EXAM COMPLETED' : 'LL EXAM REJECTED',
+            requestId: updated.order_code,
+            customerName: updated.user_name || null,
+            customerMobile: updated.user_phone || null,
+            customerEmail: updated.user_email || null,
+            service: 'LL Exam Pass',
+            status: nextStatus,
+            amountInr: updated.price_charged_inr,
+            state: updated.state || null,
+            details: updated.primeapi_message || (isDone ? 'Order completed successfully.' : 'Order rejected / refunded.'),
+            source: 'Status Sync',
+            adminUrl: `${config.baseUrl}/admin?tab=orders`,
+          },
+          { background: true }
+        )
+        .catch(() => {});
+    }
     if (
       webPush &&
       typeof webPush.notifyUser === 'function' &&
@@ -1886,6 +1917,27 @@ function createOrderService(db, config, primeApi, walletService = null, payflow 
         ip,
       });
 
+      if (telegram && telegram.enabled) {
+        telegram
+          .sendTelegramNotifications(
+            {
+              dedupeKey: `reset_sent:${reset.reset_code}`,
+              requestType: 'order_outcome',
+              emoji: '✅',
+              title: 'PASSWORD RESET SENT',
+              requestId: reset.reset_code,
+              customerName: updated?.user_name || null,
+              customerEmail: updated?.user_email || null,
+              service: 'LL Exam Password Reset',
+              status: 'SENT',
+              details: `Application ID ${reset.application_id}`,
+              source: 'Admin Console',
+              adminUrl: `${config.baseUrl}/admin?tab=resets`,
+            },
+            { background: true }
+          )
+          .catch(() => {});
+      }
       if (webPush && typeof webPush.notifyUser === 'function' && reset.user_id) {
         webPush
           .notifyUser(reset.user_id, {
@@ -2160,6 +2212,28 @@ function createOrderService(db, config, primeApi, walletService = null, payflow 
       };
       return { ok: true, order: formatOrderForClient(updated, { includeAdminFields: true }) };
     });
+    if (res.ok && notifyMeta && telegram && telegram.enabled) {
+      telegram
+        .sendTelegramNotifications(
+          {
+            dedupeKey: `ll_man_done:${notifyMeta.orderCode}`,
+            requestType: 'order_outcome',
+            emoji: '✅',
+            title: 'LL EXAM COMPLETED (MANUAL)',
+            requestId: notifyMeta.orderCode,
+            customerName: notifyMeta.userName || null,
+            customerEmail: notifyMeta.userEmail || null,
+            service: 'LL Exam Pass',
+            status: 'Completed',
+            amountInr: notifyMeta.amountInr,
+            details: notifyMeta.message,
+            source: 'Admin Console',
+            adminUrl: `${config.baseUrl}/admin?tab=orders`,
+          },
+          { background: true }
+        )
+        .catch(() => {});
+    }
     if (res.ok && notifyMeta && webPush && typeof webPush.notifyUser === 'function' && notifyMeta.userId) {
       webPush
         .notifyUser(notifyMeta.userId, {
@@ -2304,6 +2378,28 @@ function createOrderService(db, config, primeApi, walletService = null, payflow 
         wallet_balance_inr: newBalance,
       };
     });
+    if (res.ok && notifyMeta && telegram && telegram.enabled) {
+      telegram
+        .sendTelegramNotifications(
+          {
+            dedupeKey: `ll_man_rej:${notifyMeta.orderCode}`,
+            requestType: 'order_outcome',
+            emoji: '❌',
+            title: `LL EXAM ${String(notifyMeta.statusLabel || 'REJECTED').toUpperCase()}`,
+            requestId: notifyMeta.orderCode,
+            customerName: notifyMeta.userName || null,
+            customerEmail: notifyMeta.userEmail || null,
+            service: 'LL Exam Pass',
+            status: notifyMeta.statusLabel,
+            amountInr: notifyMeta.refundedInr,
+            details: notifyMeta.message,
+            source: 'Admin Console',
+            adminUrl: `${config.baseUrl}/admin?tab=orders`,
+          },
+          { background: true }
+        )
+        .catch(() => {});
+    }
     if (res.ok && notifyMeta && webPush && typeof webPush.notifyUser === 'function' && notifyMeta.userId) {
       webPush
         .notifyUser(notifyMeta.userId, {

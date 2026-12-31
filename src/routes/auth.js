@@ -13,7 +13,7 @@ const {
   findValidResetToken,
 } = require('../services/passwordReset');
 
-function createAuthRouter({ db, config, primeApi, payflow = null, auth, qrLogin, mailer = null }) {
+function createAuthRouter({ db, config, primeApi, payflow = null, auth, qrLogin, mailer = null, telegram = null }) {
   const router = express.Router();
 
   const skipInTest = () => config.nodeEnv === 'test' && !config.enableRateLimitInTest;
@@ -193,6 +193,28 @@ function createAuthRouter({ db, config, primeApi, payflow = null, auth, qrLogin,
     const user = db
       .prepare('SELECT id, name, email, phone, state, city, role, wallet_balance_inr, created_at FROM users WHERE id = ?')
       .get(userId);
+    if (telegram && telegram.enabled) {
+      telegram
+        .sendTelegramNotifications(
+          {
+            dedupeKey: `user_reg:${userId}`,
+            requestType: 'user_registered',
+            emoji: '👤',
+            title: 'NEW USER REGISTERED',
+            requestId: `USR-${userId}`,
+            customerName: name,
+            customerMobile: phone,
+            customerEmail: email,
+            service: 'Account Registration',
+            status: 'Active',
+            state: [city, state].filter(Boolean).join(', ') || null,
+            source: 'Amar Sarathi Website',
+            adminUrl: `${config.baseUrl}/admin?tab=users`,
+          },
+          { background: true }
+        )
+        .catch(() => {});
+    }
     if (typeof req.app?.locals?.flushDurableState === 'function') {
       req.app.locals.flushDurableState();
     }
@@ -409,6 +431,25 @@ function createAuthRouter({ db, config, primeApi, payflow = null, auth, qrLogin,
       ip: auth.getClientIp(req),
     });
 
+    if (telegram && telegram.enabled) {
+      telegram
+        .sendTelegramNotifications(
+          {
+            dedupeKey: `pw_reset:${result.userId}:${Date.now()}`,
+            requestType: 'admin_security',
+            emoji: '🔐',
+            title: 'USER PASSWORD RESET COMPLETED',
+            requestId: `USR-${result.userId}`,
+            customerName: `User #${result.userId}`,
+            service: 'Account Security',
+            status: 'Password Changed',
+            source: 'Amar Sarathi Website',
+            adminUrl: `${config.baseUrl}/admin?tab=users`,
+          },
+          { background: true }
+        )
+        .catch(() => {});
+    }
     if (typeof req.app?.locals?.flushDurableState === 'function') {
       req.app.locals.flushDurableState();
     }

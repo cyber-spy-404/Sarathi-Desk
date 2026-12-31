@@ -161,6 +161,28 @@ function createCatalogSyncService(db, config, primeApi, mailer = null, webPush =
         metadata: { reason: safeReason, mode: primeApi.mode, error: errorMsg },
       });
 
+      if (telegram && telegram.enabled) {
+        const hourBucket = now.slice(0, 13);
+        telegram
+          .sendTelegramNotifications(
+            {
+              dedupeKey: `sync_fail:${hourBucket}`,
+              requestType: 'system_alert',
+              emoji: '🚨',
+              title: 'CATALOG SYNC FAILED',
+              requestId: `SYNC-${info.lastInsertRowid}`,
+              customerName: 'System Sync',
+              service: 'PrimeAPI Catalog Sync',
+              status: 'FAILED',
+              details: errorMsg,
+              source: safeReason,
+              adminUrl: `${config.baseUrl}/admin?tab=catalog`,
+            },
+            { background: true }
+          )
+          .catch(() => {});
+      }
+
       const saved = db.prepare('SELECT * FROM catalog_sync_logs WHERE id = ?').get(info.lastInsertRowid);
       return { ok: false, error: errorMsg, log: formatSyncLog(saved) };
     }

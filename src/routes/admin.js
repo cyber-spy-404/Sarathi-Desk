@@ -210,6 +210,29 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
 
     const gross = Number(stats.gross_revenue_inr || 0) + Number(resetStats.reset_revenue_inr || 0);
     const wholesale = Number(stats.wholesale_cost_inr || 0) + Number(resetStats.reset_cost_inr || 0);
+    const isLowBalance = balanceInr !== null && balanceInr < config.primeapiLowBalanceWarnInr;
+    if (isLowBalance && telegram && telegram.enabled) {
+      const bucket = Math.floor(balanceInr / 10) * 10;
+      telegram
+        .sendTelegramNotifications(
+          {
+            dedupeKey: `low_bal:${todayIst}:${bucket}`,
+            requestType: 'low_balance',
+            emoji: '🚨',
+            title: 'LOW PRIMEAPI BALANCE',
+            requestId: `BAL-${todayIst}`,
+            customerName: 'System Monitor',
+            service: 'PrimeAPI Upstream Wallet',
+            status: `Below ₹${Number(config.primeapiLowBalanceWarnInr || 0).toFixed(2)}`,
+            amountInr: balanceInr,
+            details: 'Please top up your PrimeAPI wallet to prevent order failures.',
+            source: 'Admin Overview Monitor',
+            adminUrl: `${config.baseUrl}/admin`,
+          },
+          { background: true }
+        )
+        .catch(() => {});
+    }
 
     res.json({
       status: true,
@@ -859,6 +882,27 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
       },
     });
 
+    if (telegram && telegram.enabled) {
+      telegram
+        .sendTelegramNotifications(
+          {
+            dedupeKey: `user_del:${targetId}`,
+            requestType: 'admin_security',
+            emoji: '🗑️',
+            title: 'USER ACCOUNT DELETED',
+            requestId: `USR-${targetId}`,
+            customerName: `User #${targetId} (${target.role})`,
+            service: 'Admin User Deletion',
+            status: 'Permanently Deleted',
+            details: `Orders: ${deletedCounts.orders || 0}, Services: ${deletedCounts.service_orders || 0}, Top-ups: ${deletedCounts.wallet_topups || 0}, Files: ${filesRemoved}`,
+            source: 'Admin Console',
+            adminUrl: `${config.baseUrl}/admin?tab=users`,
+          },
+          { background: true }
+        )
+        .catch(() => {});
+    }
+
     return res.json({
       status: true,
       data: {
@@ -1112,6 +1156,27 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
     if (!result.ok) {
       return res.status(result.code || 400).json({ status: false, code: result.code || 400, error: result.error });
     }
+    if (telegram && telegram.enabled) {
+      telegram
+        .sendTelegramNotifications(
+          {
+            dedupeKey: `wallet_adj:${targetId}:${Date.now()}`,
+            requestType: 'wallet_adjust',
+            emoji: '💼',
+            title: result.type === 'credit' ? 'ADMIN WALLET CREDIT' : 'ADMIN WALLET DEBIT',
+            requestId: `ADJ-${targetId}`,
+            customerName: `User #${targetId}`,
+            service: 'Manual Wallet Adjustment',
+            status: result.type === 'credit' ? 'Credited' : 'Debited',
+            amountInr: result.amount_inr,
+            details: `New balance: ₹${Number(result.balance_inr || 0).toFixed(2)}`,
+            source: 'Admin Console',
+            adminUrl: `${config.baseUrl}/admin?tab=users`,
+          },
+          { background: true }
+        )
+        .catch(() => {});
+    }
     return res.json({ status: true, data: result });
   });
 
@@ -1342,6 +1407,29 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
         error: result.error,
       });
     }
+    if (telegram && telegram.enabled) {
+      const ord = result.order || {};
+      telegram
+        .sendTelegramNotifications(
+          {
+            dedupeKey: `challan_quote:${ord.order_code || id}:${ord.challan_total_inr ?? ord.challan_amount_inr ?? ''}`,
+            requestType: 'order_outcome',
+            emoji: '💰',
+            title: 'CHALLAN QUOTE SENT',
+            requestId: ord.order_code || `SVC-${id}`,
+            customerName: ord.user_name || null,
+            customerEmail: ord.user_email || null,
+            service: 'Traffic / RTO Challan',
+            status: 'Quote Sent (Awaiting Payment)',
+            amountInr: ord.challan_total_inr ?? ord.challan_amount_inr ?? null,
+            state: ord.challan_state || null,
+            source: 'Admin Console',
+            adminUrl: `${config.baseUrl}/admin?tab=orders`,
+          },
+          { background: true }
+        )
+        .catch(() => {});
+    }
     return res.json({ status: true, data: { order: result.order } });
   });
 
@@ -1359,6 +1447,29 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
     if (!result.ok) {
       return res.status(result.code || 400).json({ status: false, code: result.code || 400, error: result.error });
     }
+    if (telegram && telegram.enabled) {
+      const ord = result.order || {};
+      telegram
+        .sendTelegramNotifications(
+          {
+            dedupeKey: `svc_man_done:${ord.order_code || id}`,
+            requestType: 'order_outcome',
+            emoji: '✅',
+            title: 'MANUAL SERVICE COMPLETED',
+            requestId: ord.order_code || `SVC-${id}`,
+            customerName: ord.user_name || null,
+            customerEmail: ord.user_email || null,
+            service: ord.service_name || ord.service_slug || 'Manual Service',
+            status: 'Completed',
+            amountInr: ord.price_charged_inr || null,
+            details: String(req.body?.message || '').trim().slice(0, 180) || null,
+            source: 'Admin Console',
+            adminUrl: `${config.baseUrl}/admin?tab=orders`,
+          },
+          { background: true }
+        )
+        .catch(() => {});
+    }
     return res.json({ status: true, data: { order: result.order } });
   });
 
@@ -1374,6 +1485,29 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
     });
     if (!result.ok) {
       return res.status(result.code || 400).json({ status: false, code: result.code || 400, error: result.error });
+    }
+    if (telegram && telegram.enabled) {
+      const ord = result.order || {};
+      telegram
+        .sendTelegramNotifications(
+          {
+            dedupeKey: `svc_man_rej:${ord.order_code || id}`,
+            requestType: 'order_outcome',
+            emoji: '❌',
+            title: 'MANUAL SERVICE REJECTED',
+            requestId: ord.order_code || `SVC-${id}`,
+            customerName: ord.user_name || null,
+            customerEmail: ord.user_email || null,
+            service: ord.service_name || ord.service_slug || 'Manual Service',
+            status: ord.refunded ? 'Rejected & Refunded' : 'Rejected',
+            amountInr: result.refunded_inr || null,
+            details: String(req.body?.reason || '').trim().slice(0, 180) || null,
+            source: 'Admin Console',
+            adminUrl: `${config.baseUrl}/admin?tab=orders`,
+          },
+          { background: true }
+        )
+        .catch(() => {});
     }
     return res.json({ status: true, data: result });
   });

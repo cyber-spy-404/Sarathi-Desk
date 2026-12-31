@@ -1289,6 +1289,30 @@ function createCatalogService(db, config, primeApi, mailer = null, webPush = nul
       });
 
       const latest = db.prepare('SELECT * FROM service_orders WHERE id = ?').get(reserved.id);
+      if (telegram && telegram.enabled) {
+        const u = db.prepare('SELECT name, email, phone FROM users WHERE id = ? LIMIT 1').get(userId);
+        telegram
+          .sendTelegramNotifications(
+            {
+              dedupeKey: `svc_api_ok:${orderCode}`,
+              requestType: 'service_order',
+              emoji: nextStatus === 'PENDING' ? '🔔' : '📦',
+              title: nextStatus === 'PENDING' ? 'NEW SERVICE ORDER (PENDING)' : 'NEW SERVICE ORDER COMPLETED',
+              requestId: orderCode,
+              customerName: u?.name || null,
+              customerMobile: u?.phone || null,
+              customerEmail: u?.email || null,
+              service: service.name,
+              status: nextStatus,
+              amountInr: effectivePrice,
+              details: validated.summary,
+              source: 'Amar Sarathi Website',
+              adminUrl: `${config.baseUrl}/admin?tab=orders`,
+            },
+            { background: true }
+          )
+          .catch(() => {});
+      }
       return {
         ok: true,
         order: formatServiceOrder(latest),
@@ -1360,6 +1384,30 @@ function createCatalogService(db, config, primeApi, mailer = null, webPush = nul
     });
 
     const latest = db.prepare('SELECT * FROM service_orders WHERE id = ?').get(reserved.id);
+    if (telegram && telegram.enabled) {
+      const u = db.prepare('SELECT name, email, phone FROM users WHERE id = ? LIMIT 1').get(userId);
+      telegram
+        .sendTelegramNotifications(
+          {
+            dedupeKey: `svc_api_fail:${orderCode}`,
+            requestType: 'order_outcome',
+            emoji: '↩️',
+            title: refundedOrderStatus === 'REFUNDED' ? 'SERVICE FAILED & AUTO-REFUNDED' : 'SERVICE ORDER FAILED',
+            requestId: orderCode,
+            customerName: u?.name || null,
+            customerMobile: u?.phone || null,
+            customerEmail: u?.email || null,
+            service: service.name,
+            status: refundedOrderStatus,
+            amountInr: price,
+            details: rawDiagMsg,
+            source: 'Amar Sarathi Website',
+            adminUrl: `${config.baseUrl}/admin?tab=orders`,
+          },
+          { background: true }
+        )
+        .catch(() => {});
+    }
     return {
       ok: false,
       code: isPending202 ? 202 : apiRes.httpStatus || 502,

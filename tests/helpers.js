@@ -54,6 +54,8 @@ async function createTestServer(configOverrides = {}) {
     SMTP_USER: '',
     SMTP_PASS: '',
     SMTP_FROM: '',
+    TELEGRAM_BOT_TOKEN: '',
+    TELEGRAM_ADMIN_CHAT_IDS: '',
     ADMIN_EMAIL: 'admin@test.local',
     ADMIN_PHONE: '9876500000',
     ADMIN_PASSWORD: 'StrongAdminPassword!123',

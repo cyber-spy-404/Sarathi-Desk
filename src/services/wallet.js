@@ -392,6 +392,32 @@ function createWalletService(db, config, payflow = null, mailer = null, webPush 
         .catch(() => {});
     }
 
+    if (result.ok && telegram && telegram.enabled && result.topup?.topup_code) {
+      const amount = Number(result.topup.amount_inr || 0).toFixed(2);
+      const balance = Number(result.new_balance_inr || 0).toFixed(2);
+      telegram
+        .sendTelegramNotifications(
+          {
+            dedupeKey: `wallet_ok:${result.topup.topup_code}`,
+            requestType: 'wallet_approved',
+            emoji: '💰',
+            title: 'WALLET TOP-UP APPROVED',
+            requestId: result.topup.topup_code,
+            customerName: result.topup.user_name || null,
+            customerEmail: result.topup.user_email || null,
+            service: 'Wallet Top-Up',
+            status: 'Approved & Credited',
+            amountInr: result.topup.amount_inr,
+            utr: result.topup.utr || null,
+            details: `Credited ₹${amount}. Updated wallet balance: ₹${balance}.`,
+            source: ip === 'payflow-webhook' ? 'PayFlow Auto-Verify' : 'Admin Console',
+            adminUrl: `${config.baseUrl}/admin?tab=topups`,
+          },
+          { background: true }
+        )
+        .catch(() => {});
+    }
+
     if (result.ok && mailer && mailer.enabled && result.topup.user_email) {
       const amount = Number(result.topup.amount_inr || 0).toFixed(2);
       const balance = Number(result.new_balance_inr || 0).toFixed(2);
@@ -464,6 +490,29 @@ function createWalletService(db, config, payflow = null, mailer = null, webPush 
           kind: 'order_update',
           urgent: true,
         })
+        .catch(() => {});
+    }
+
+    if (result.ok && notifyMeta && telegram && telegram.enabled && notifyMeta.orderCode) {
+      telegram
+        .sendTelegramNotifications(
+          {
+            dedupeKey: `wallet_rej:${notifyMeta.orderCode}`,
+            requestType: 'wallet_rejected',
+            emoji: '❌',
+            title: 'WALLET TOP-UP REJECTED',
+            requestId: notifyMeta.orderCode,
+            customerName: notifyMeta.userName || null,
+            customerEmail: notifyMeta.to || null,
+            service: 'Wallet Top-Up',
+            status: 'Rejected',
+            amountInr: notifyMeta.amountInr,
+            details: cleanReason,
+            source: 'Admin Console',
+            adminUrl: `${config.baseUrl}/admin?tab=topups`,
+          },
+          { background: true }
+        )
         .catch(() => {});
     }
 

@@ -148,7 +148,7 @@ function createApp(config, db) {
   });
 
   app.use('/api/mail-relay', createMailRelayRouter({ config, mailQueue }));
-  app.use('/api', createAuthRouter({ db, config, primeApi, payflow, auth, qrLogin, mailer }));
+  app.use('/api', createAuthRouter({ db, config, primeApi, payflow, auth, qrLogin, mailer, telegram }));
   app.use('/api/orders', createOrdersRouter({ db, config, auth, orderService }));
   app.use('/api/services', createServicesRouter({ db, config, auth, catalogService }));
   app.use('/api/wallet', createWalletRouter({ db, config, auth, walletService }));
