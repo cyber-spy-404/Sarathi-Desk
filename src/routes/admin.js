@@ -45,6 +45,59 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
   router.use(auth.requireAdmin);
   router.use(adminRateLimit);
 
+  // Lightweight local-DB-only endpoint for Admin Console alert polling (zero external API calls).
+  router.get('/alerts', (_req, res) => {
+    const offlineRows = db
+      .prepare(
+        `SELECT slug, last_synced_at, updated_at
+         FROM service_settings
+         WHERE upstream_available = 0 AND fulfillment_mode = 'manual' AND admin_disabled = 0
+         ORDER BY updated_at DESC`
+      )
+      .all();
+    const offlineManualServices = offlineRows.map((r) => ({
+      slug: r.slug,
+      name: CATALOG_BY_SLUG.get(r.slug)?.name || r.slug,
+      last_synced_at: r.last_synced_at || r.updated_at || null,
+    }));
+
+    let latestSwitchedEventId = null;
+    let latestSwitchedItems = [];
+    let latestSwitchedAt = null;
+    const recentLogs = db
+      .prepare("SELECT id, changes_json, created_at FROM catalog_sync_logs WHERE status = 'SUCCESS' ORDER BY id DESC LIMIT 20")
+      .all();
+    for (const row of recentLogs) {
+      if (!row.changes_json) continue;
+      try {
+        const parsed = JSON.parse(row.changes_json);
+        const items = Array.isArray(parsed?.items) ? parsed.items : [];
+        const switched = items.filter((it) => it && it.type === 'switched_to_manual' && !it.admin_paused);
+        if (switched.length > 0) {
+          latestSwitchedEventId = Number(row.id);
+          latestSwitchedItems = switched.map((it) => ({
+            slug: it.slug,
+            name: it.name || CATALOG_BY_SLUG.get(it.slug)?.name || it.slug,
+          }));
+          latestSwitchedAt = row.created_at;
+          break;
+        }
+      } catch {
+        // Ignore malformed log entry.
+      }
+    }
+
+    return res.json({
+      status: true,
+      data: {
+        offline_manual_services: offlineManualServices,
+        latest_switched_event_id: latestSwitchedEventId,
+        latest_switched_items: latestSwitchedItems,
+        latest_switched_at: latestSwitchedAt,
+      },
+    });
+  });
+
   // Dashboard KPI overview + PrimeAPI balance (never leaks API key).
   router.get('/overview', async (_req, res) => {
     const todayIst = getIstDateString();

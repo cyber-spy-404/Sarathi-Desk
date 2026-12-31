@@ -746,6 +746,82 @@ function createMailer(config, { mailQueue = null } = {}) {
     });
   }
 
+  async function sendUpstreamPausedAlertEmail({
+    to,
+    services = [],
+    reason = 'scheduled',
+    checkedAt = '',
+    adminUrl = '',
+  }) {
+    if (!to) return { ok: false, skipped: true, error: 'Recipient email missing.' };
+    const list = Array.isArray(services) ? services.filter((s) => s && s.slug).slice(0, 50) : [];
+    if (!list.length) return { ok: false, skipped: true, error: 'No paused services to report.' };
+
+    const safeReason = sanitizeHeader(reason || 'scheduled', 40);
+    const safeWhen = sanitizeHeader(checkedAt || new Date().toISOString(), 60);
+    let safeAdminUrl = '';
+    try {
+      const parsed = new URL(String(adminUrl || ''));
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        safeAdminUrl = parsed.toString();
+      }
+    } catch {
+      safeAdminUrl = '';
+    }
+
+    const subject =
+      list.length === 1
+        ? sanitizeHeader(`[SarathiDesk] Provider paused "${list[0].name}" — switched to Manual Desk`, 160)
+        : sanitizeHeader(`[SarathiDesk] ${list.length} services paused by provider — switched to Manual Desk`, 160);
+
+    const textLines = [
+      'Hello Admin,',
+      '',
+      list.length === 1
+        ? `The API provider temporarily paused "${list[0].name}". SarathiDesk automatically switched it to Manual Desk mode so customer orders keep working without downtime.`
+        : `The API provider temporarily paused ${list.length} services. SarathiDesk automatically switched them to Manual Desk mode so customer orders keep working without downtime.`,
+      '',
+      `Check trigger: ${safeReason}`,
+      `Checked at: ${safeWhen}`,
+      '',
+      'Switched to Manual Desk:',
+      ...list.map((s) => `- ${sanitizeHeader(s.name || s.slug, 100)} (${sanitizeHeader(s.slug, 80)})`),
+      '',
+      'You can review these services or switch them back to API mode in Admin Console -> Service Catalog once the provider restores them.',
+      safeAdminUrl ? `Admin Console: ${safeAdminUrl}` : '',
+    ].filter((line) => line !== '');
+
+    const listHtml = list
+      .map(
+        (s) =>
+          `<tr><td style="padding:7px 12px 7px 0;color:#0A1F44;font-size:13px;font-weight:600;border-bottom:1px solid #E2EEFA;">${escapeHtml(sanitizeHeader(s.name || s.slug, 100))}</td><td style="padding:7px 0;color:#475569;font-size:12px;font-family:monospace;border-bottom:1px solid #E2EEFA;">${escapeHtml(sanitizeHeader(s.slug, 80))}</td></tr>`
+      )
+      .join('');
+
+    const ctaHtml = safeAdminUrl
+      ? `<p style="margin:20px 0 8px;"><a href="${escapeHtml(safeAdminUrl)}" style="display:inline-block;background:#1372DA;color:#FFFFFF;text-decoration:none;font-weight:600;padding:12px 20px;border-radius:10px;">Open Service Catalog</a></p>
+         <p style="margin:0;font-size:12px;color:#475569;word-break:break-all;">Direct link: ${escapeHtml(safeAdminUrl)}</p>`
+      : '';
+
+    const html = `<!doctype html><html><body style="font-family:Ubuntu,Arial,sans-serif;background:#F7FBFF;color:#0A1F44;padding:24px;">
+      <div style="max-width:560px;margin:0 auto;background:#FFFFFF;border:1px solid #FDE68A;border-radius:14px;padding:24px;">
+        <span style="display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;background:#FFFBEB;color:#B45309;border:1px solid #FDE68A;margin-bottom:12px;">Auto-Switched to Manual Desk</span>
+        <h2 style="margin:0 0 8px;font-size:20px;">Provider Temporarily Paused ${list.length} Service${list.length === 1 ? '' : 's'}</h2>
+        <p style="margin:0 0 14px;font-size:14px;color:#2E5686;line-height:1.5;">To keep orders running without interruption, the following service${list.length === 1 ? ' was' : 's were'} automatically switched from <strong>API</strong> to <strong>Manual Desk</strong> mode.</p>
+        <table style="width:100%;border-collapse:collapse;margin-bottom:14px;">${listHtml}</table>
+        <p style="margin:0 0 6px;font-size:12px;color:#475569;">Trigger: <strong>${escapeHtml(safeReason)}</strong> &middot; Checked: ${escapeHtml(safeWhen)}</p>
+        ${ctaHtml}
+        <p style="margin:16px 0 0;font-size:12px;color:#64748B;">Once the provider restores the service, switch it back to API mode anytime from Admin Console &rarr; Service Catalog.</p>
+      </div></body></html>`;
+
+    return sendMail({
+      to,
+      subject,
+      text: textLines.join('\n'),
+      html,
+    });
+  }
+
   return {
     enabled,
     provider,
@@ -755,6 +831,7 @@ function createMailer(config, { mailQueue = null } = {}) {
     sendPaymentApprovalEmail,
     sendOrderUpdateEmail,
     sendManualServiceAlertEmail,
+    sendUpstreamPausedAlertEmail,
   };
 }
 

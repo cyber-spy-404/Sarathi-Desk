@@ -172,11 +172,189 @@
     window.location.replace('/admin');
   }
 
+  const SOUND_MUTED_KEY = 'sd_adm_sound_muted';
+  const SEEN_PAUSE_EVENT_KEY = 'sd_adm_seen_pause_event';
+  const DISMISSED_PAUSE_EVENT_KEY = 'sd_adm_dismissed_pause_event';
+  let alertAudioCtx = null;
+  let alertsPollTimer = null;
+
+  function isAlertSoundMuted() {
+    try {
+      return localStorage.getItem(SOUND_MUTED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  function unlockAlertAudio() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!alertAudioCtx) alertAudioCtx = new AC();
+      if (alertAudioCtx.state === 'suspended') alertAudioCtx.resume().catch(() => {});
+      return alertAudioCtx;
+    } catch {
+      return null;
+    }
+  }
+
+  function playProviderPauseChime() {
+    if (isAlertSoundMuted()) return;
+    try {
+      const ctx = unlockAlertAudio();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const notes = [
+        [880, 0, 0.16],
+        [1174.66, 0.14, 0.2],
+      ];
+      for (const [freq, startOffset, dur] of notes) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now + startOffset);
+        gain.gain.setValueAtTime(0.0001, now + startOffset);
+        gain.gain.exponentialRampToValueAtTime(0.14, now + startOffset + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + startOffset);
+        osc.stop(now + startOffset + dur + 0.02);
+      }
+    } catch {
+      // Ignore Web Audio blocks when no user gesture has occurred yet.
+    }
+  }
+
+  function syncSoundToggleUi() {
+    const btn = $('admAlertsSoundBtn');
+    if (!btn) return;
+    const muted = isAlertSoundMuted();
+    btn.textContent = muted ? 'Alerts: Muted' : 'Alerts: On';
+    btn.setAttribute('aria-pressed', muted ? 'false' : 'true');
+  }
+
+  function renderUpstreamManualBanner(data) {
+    const banner = $('upstreamManualBanner');
+    if (!banner) return;
+    clear(banner);
+    const offline = Array.isArray(data?.offline_manual_services) ? data.offline_manual_services : [];
+    const eventId = data?.latest_switched_event_id ? String(data.latest_switched_event_id) : '';
+    let dismissedId = '';
+    try {
+      dismissedId = localStorage.getItem(DISMISSED_PAUSE_EVENT_KEY) || '';
+    } catch {
+      dismissedId = '';
+    }
+    if (!offline.length || (eventId && dismissedId === eventId)) {
+      banner.hidden = true;
+      return;
+    }
+
+    const previewNames = offline.slice(0, 4).map((s) => s.name || s.slug).join(', ');
+    const extra = offline.length > 4 ? ` +${offline.length - 4} more` : '';
+    banner.appendChild(
+      el(
+        'div',
+        { class: 'row-between', style: 'gap:10px;flex-wrap:wrap;width:100%;align-items:center;' },
+        el(
+          'span',
+          {
+            text: `Auto-switched to Manual Desk: ${previewNames}${extra}. Orders stay open and route to Manual Queue until you switch back to API.`,
+          }
+        ),
+        el(
+          'div',
+          { class: 'cell-actions' },
+          el('button', {
+            type: 'button',
+            class: 'btn btn-secondary btn-sm',
+            text: 'Service Catalog',
+            onClick: () => {
+              const tab = $('admTabCatalog');
+              if (tab) tab.click();
+            },
+          }),
+          el('button', {
+            type: 'button',
+            class: 'btn btn-ghost btn-sm',
+            text: 'Dismiss',
+            onClick: () => {
+              try {
+                if (eventId) localStorage.setItem(DISMISSED_PAUSE_EVENT_KEY, eventId);
+              } catch {
+                // Ignore storage errors.
+              }
+              banner.hidden = true;
+            },
+          })
+        )
+      )
+    );
+    banner.hidden = false;
+  }
+
+  async function checkProviderAlerts() {
+    if (!state.user) return;
+    try {
+      const res = await request('/api/admin/alerts');
+      const data = res.data || {};
+      renderUpstreamManualBanner(data);
+
+      const eventId = data.latest_switched_event_id ? String(data.latest_switched_event_id) : '';
+      const switched = Array.isArray(data.latest_switched_items) ? data.latest_switched_items : [];
+      if (eventId && switched.length > 0) {
+        let seenId = '';
+        try {
+          seenId = localStorage.getItem(SEEN_PAUSE_EVENT_KEY) || '';
+        } catch {
+          seenId = '';
+        }
+        if (seenId !== eventId) {
+          try {
+            localStorage.setItem(SEEN_PAUSE_EVENT_KEY, eventId);
+            localStorage.removeItem(DISMISSED_PAUSE_EVENT_KEY);
+          } catch {
+            // Ignore storage errors.
+          }
+          renderUpstreamManualBanner(data);
+          const names = switched.slice(0, 3).map((s) => s.name || s.slug).join(', ');
+          const suffix = switched.length > 3 ? ` +${switched.length - 3} more` : '';
+          const msg = `${switched.length} service${switched.length === 1 ? '' : 's'} paused by provider — switched to Manual Desk: ${names}${suffix}`;
+          toast(msg, 'warn', 10000);
+          playProviderPauseChime();
+          if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+            try {
+              new Notification('Provider Paused Service — Manual Mode', {
+                body: msg,
+                tag: `sd-upstream-pause-${eventId}`,
+              });
+            } catch {
+              // Ignore browser Notification failures.
+            }
+          }
+        }
+      }
+    } catch {
+      // Quietly ignore transient polling blips.
+    }
+  }
+
+  function startAlertsPolling() {
+    if (alertsPollTimer) clearInterval(alertsPollTimer);
+    checkProviderAlerts();
+    alertsPollTimer = setInterval(() => {
+      if (state.user && !document.hidden) checkProviderAlerts();
+    }, 30000);
+  }
+
   function showApp() {
     $('adminBoot').hidden = true;
     $('adminLoginSection').hidden = true;
     $('adminAppSection').hidden = false;
     $('adminLogoutBtn').hidden = false;
+    syncSoundToggleUi();
+    startAlertsPolling();
     if (window.SDMotion) window.SDMotion.refreshReveals();
   }
 
@@ -2809,6 +2987,7 @@
           .slice(0, 3)
           .map((c) => {
             if (c.type === 'price_changed') return `${c.slug}: ₹${c.from}→₹${c.to}`;
+            if (c.type === 'switched_to_manual') return `${c.slug}: auto-manual${c.admin_paused ? ' (admin paused)' : ''}`;
             if (c.type === 'user_price_reduced') return `${c.slug} (u#${c.user_id}): ₹${c.from}→₹${c.to} (-${c.wholesale_drop_pct}%)`;
             return `${c.slug}: ${c.type}`;
           })
@@ -3425,6 +3604,41 @@
     if ($('admManualRefreshBtn')) $('admManualRefreshBtn').addEventListener('click', loadManualQueue);
     if ($('admHeroTopupBtn')) $('admHeroTopupBtn').addEventListener('click', openPrimeApiTopup);
     if ($('admPrimeTopupBtn')) $('admPrimeTopupBtn').addEventListener('click', openPrimeApiTopup);
+    const soundBtn = $('admAlertsSoundBtn');
+    if (soundBtn) {
+      syncSoundToggleUi();
+      soundBtn.addEventListener('click', () => {
+        const nextMuted = !isAlertSoundMuted();
+        try {
+          if (nextMuted) localStorage.setItem(SOUND_MUTED_KEY, '1');
+          else localStorage.removeItem(SOUND_MUTED_KEY);
+        } catch {
+          // Ignore storage errors.
+        }
+        syncSoundToggleUi();
+        if (!nextMuted) {
+          unlockAlertAudio();
+          playProviderPauseChime();
+          if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+            Notification.requestPermission().catch(() => {});
+          }
+          toast('Alert sound enabled.', 'success', 3000);
+        } else {
+          toast('Alert sound muted.', 'info', 2500);
+        }
+      });
+    }
+    document.addEventListener('pointerdown', unlockAlertAudio, { once: true, passive: true });
+    document.addEventListener('keydown', unlockAlertAudio, { once: true, passive: true });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && state.user) checkProviderAlerts();
+    });
+    window.addEventListener('pagehide', () => {
+      if (alertsPollTimer) {
+        clearInterval(alertsPollTimer);
+        alertsPollTimer = null;
+      }
+    });
     const catSearchInput = $('admCatalogSearch');
     if (catSearchInput) catSearchInput.addEventListener('input', renderAdminCatalog);
     const catUserSelect = $('admCatalogUserSelect');
@@ -3502,6 +3716,7 @@
             5000
           );
           await loadAdminCatalog();
+          await checkProviderAlerts();
         } catch (err) {
           toast(err.message || 'Catalog sync failed.', 'danger', 6000);
           await loadAdminCatalog();

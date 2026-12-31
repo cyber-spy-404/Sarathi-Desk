@@ -95,7 +95,7 @@ function formatSyncLog(row) {
  * - Preserves manual admin pauses (`admin_disabled`) independently from upstream status.
  * - Records every sync check and diff inside `catalog_sync_logs`.
  */
-function createCatalogSyncService(db, config, primeApi) {
+function createCatalogSyncService(db, config, primeApi, mailer = null) {
   let inFlightPromise = null;
 
   function getLastSync() {
@@ -178,17 +178,19 @@ function createCatalogSyncService(db, config, primeApi) {
       const existingMap = new Map(existingRows.map((r) => [r.slug, r]));
       const upsert = db.prepare(
         `INSERT INTO service_settings
-         (slug, retail_price_inr, is_enabled, upstream_available, upstream_price_inr, admin_disabled, last_synced_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         (slug, retail_price_inr, is_enabled, upstream_available, upstream_price_inr, admin_disabled, fulfillment_mode, last_synced_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(slug) DO UPDATE SET
            is_enabled = excluded.is_enabled,
            upstream_available = excluded.upstream_available,
            upstream_price_inr = excluded.upstream_price_inr,
+           fulfillment_mode = excluded.fulfillment_mode,
            last_synced_at = excluded.last_synced_at,
            updated_at = excluded.updated_at`
       );
 
       const changes = [];
+      const switchedToManual = [];
       let activeCount = 0;
       let inactiveCount = 0;
       let upstreamOfflineCount = 0;
@@ -215,7 +217,25 @@ function createCatalogSyncService(db, config, primeApi) {
             ? Number(existing.upstream_price_inr)
             : null;
         const adminDisabled = existing ? Boolean(existing.admin_disabled) : def.enabledByDefault === false;
-        const fulfillmentMode = isLocalCallback || (existing && existing.fulfillment_mode === 'manual') ? 'manual' : 'api';
+        const prevFulfillmentMode = isLocalCallback || (existing && existing.fulfillment_mode === 'manual') ? 'manual' : 'api';
+        let fulfillmentMode = prevFulfillmentMode;
+
+        // When the API provider temporarily pauses a service, auto-switch it to Manual Desk
+        // so customer orders keep flowing without downtime and notify the admin.
+        if (!isLocalCallback && prevUpstreamAvailable && !upstreamAvailable && prevFulfillmentMode === 'api') {
+          fulfillmentMode = 'manual';
+          changes.push({
+            slug: def.slug,
+            name: def.name,
+            type: 'switched_to_manual',
+            prev_mode: 'api',
+            next_mode: 'manual',
+            admin_paused: adminDisabled,
+          });
+          if (!adminDisabled) {
+            switchedToManual.push({ slug: def.slug, name: def.name });
+          }
+        }
 
         let retailPrice = existing ? Number(existing.retail_price_inr) : def.defaultRetailPriceInr;
         if (!existing && def.slug === 'll-exam-pass') retailPrice = settings.ll_exam_price_inr;
@@ -279,6 +299,7 @@ function createCatalogSyncService(db, config, primeApi) {
           upstreamAvailable ? 1 : 0,
           nextUpstreamPrice,
           adminDisabled ? 1 : 0,
+          fulfillmentMode,
           now,
           now
         );
@@ -289,6 +310,7 @@ function createCatalogSyncService(db, config, primeApi) {
         totalChanges: changes.length,
         upstreamOfflineCount,
         adminPausedCount,
+        switchedToManualCount: switchedToManual.length,
       });
 
       const info = db
@@ -307,6 +329,7 @@ function createCatalogSyncService(db, config, primeApi) {
         inactiveCount,
         upstreamOfflineCount,
         adminPausedCount,
+        switchedToManual,
         userPricesModified,
       };
     });
@@ -314,6 +337,28 @@ function createCatalogSyncService(db, config, primeApi) {
     invalidateServiceOverridesCache(db);
     if (result.userPricesModified) {
       invalidateUserServicePricesCache(db);
+    }
+
+    if (
+      result.switchedToManual.length > 0 &&
+      mailer &&
+      mailer.enabled &&
+      typeof mailer.sendUpstreamPausedAlertEmail === 'function' &&
+      config.paymentApprovalEmail
+    ) {
+      mailer
+        .sendUpstreamPausedAlertEmail({
+          to: config.paymentApprovalEmail,
+          services: result.switchedToManual,
+          reason: safeReason,
+          checkedAt: now,
+          adminUrl: `${config.baseUrl}/admin`,
+        })
+        .catch((err) => {
+          if (config.nodeEnv !== 'test') {
+            console.error('[mailer] Upstream pause alert email failed:', String(err?.message || err).slice(0, 140));
+          }
+        });
     }
 
     logAudit(db, {

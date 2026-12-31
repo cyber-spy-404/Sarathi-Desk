@@ -80,7 +80,7 @@ function createApp(config, db) {
   const walletService = createWalletService(db, config, payflow, mailer);
   const orderService = createOrderService(db, config, primeApi, walletService, payflow, mailer);
   const catalogService = createCatalogService(db, config, primeApi, mailer);
-  const catalogSync = createCatalogSyncService(db, config, primeApi);
+  const catalogSync = createCatalogSyncService(db, config, primeApi, mailer);
 
   // Mount signed PayFlow webhook endpoint BEFORE express.json() so HMAC-SHA256 verifies raw bytes.
   app.use(

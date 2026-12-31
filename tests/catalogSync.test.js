@@ -10,7 +10,7 @@ const { createTestServer } = require('./helpers');
 const { createConfig } = require('../src/config');
 const { openDatabase, getServiceOverrides } = require('../src/db');
 const { SERVICES } = require('../src/data/primeapiCatalog');
-const { msUntilNextIstHour } = require('../src/services/catalogSync');
+const { msUntilNextIstHour, createCatalogSyncService } = require('../src/services/catalogSync');
 
 test('msUntilNextIstHour schedules next occurrence of target IST hour cleanly', () => {
   // 2026-12-25 05:00:00 IST == 2026-12-24 23:30:00 UTC -> 1 hour until 06:00 IST
@@ -130,14 +130,14 @@ test('Daily catalog sync: disables offline services, protects admin pauses, upda
     assert.equal(sync1.status, 200);
     assert.equal(sync1.data.data.sync.status, 'SUCCESS');
     assert.equal(sync1.data.data.sync.total_checked, 85);
-    // Inactive = rc-details-s7 (admin paused) + dl-pdf-s7 (upstream false) + pan-to-name-dob-s7 (upstream false) + ll-exam-pass (omitted) = 4
-    // Note: Insurance & PUC manual_callback services stay active regardless of PrimeAPI response!
-    assert.equal(sync1.data.data.sync.inactive_count, 4);
+    // Provider-paused services (dl-pdf-s7, pan-to-name-dob-s7, ll-exam-pass) auto-switch to Manual Desk and STAY active!
+    // Only rc-details-s7 (admin paused) remains inactive.
+    assert.equal(sync1.data.data.sync.inactive_count, 1);
     assert.equal(sync1.data.data.sync.upstream_offline_count, 3);
     assert.equal(sync1.data.data.sync.admin_paused_count, 1);
     assert.equal(srv.catalogSync.shouldRunStartupSync(), false);
 
-    // Public catalog reflects offline services and NEVER leaks wholesale/upstream price.
+    // Public catalog keeps auto-manual services enabled and NEVER leaks wholesale/upstream price.
     const pub1 = await user.req('/api/services/catalog');
     assert.equal(pub1.status, 200);
     const pubJson1 = JSON.stringify(pub1.data);
@@ -145,17 +145,28 @@ test('Daily catalog sync: disables offline services, protects admin pauses, upda
     assert.equal(pubJson1.includes('upstreamPriceInr'), false);
     const allPub1 = pub1.data.data.categories.flatMap((c) => c.services);
     const dlPub1 = allPub1.find((s) => s.slug === 'dl-pdf-s7');
-    assert.equal(dlPub1.isEnabled, false);
+    assert.equal(dlPub1.isEnabled, true);
     assert.equal(dlPub1.upstreamAvailable, false);
+    assert.equal(dlPub1.fulfillmentMode, 'manual');
     assert.ok(pub1.data.data.lastCatalogSyncAt);
 
-    // User execution of upstream-offline service returns 403 with clear offline message.
-    const blocked = await user.req('/api/services/dl-pdf-s7/execute', {
+    // Admin /api/admin/alerts is RBAC-protected and lists all 3 auto-switched manual services + latest event.
+    assert.equal((await user.req('/api/admin/alerts')).status, 403);
+    const alerts1 = await admin.req('/api/admin/alerts');
+    assert.equal(alerts1.status, 200);
+    assert.equal(alerts1.data.data.offline_manual_services.length, 3);
+    assert.ok(alerts1.data.data.latest_switched_event_id);
+    assert.equal(alerts1.data.data.latest_switched_items.length, 3);
+
+    // User execution of provider-paused service now routes seamlessly into Manual Desk Queue (PENDING).
+    const uid = (await user.req('/api/auth/me')).data.data.user.id;
+    srv.db.prepare('UPDATE users SET wallet_balance_inr = 500 WHERE id = ?').run(uid);
+    const manualExec = await user.req('/api/services/dl-pdf-s7/execute', {
       method: 'POST',
       body: { params: { dl_number: 'DL0120201234567', dob: '01-01-1998', card_type: '1' } },
     });
-    assert.equal(blocked.status, 403);
-    assert.match(blocked.data.error, /temporarily unavailable/i);
+    assert.equal(manualExec.status, 200);
+    assert.equal(manualExec.data.data.order.status, 'PENDING');
 
     // Updating global ll_exam_price_inr while ll-exam-pass is offline must NOT set admin_disabled = 1!
     const settingsPatch = await admin.req('/api/admin/settings', {
@@ -166,14 +177,14 @@ test('Daily catalog sync: disables offline services, protects admin pauses, upda
     const admBeforeDay2 = (await admin.req('/api/admin/services')).data.data.services;
     assert.equal(admBeforeDay2.find((s) => s.slug === 'll-exam-pass').adminDisabled, false);
 
-    // Admin unpausing an upstream-offline service returns a warning and keeps effective is_enabled = false.
-    const warnUnpause = await admin.req('/api/admin/services/pan-to-name-dob-s7', {
+    // Admin switching an upstream-offline service back to API mode returns a warning and keeps effective is_enabled = false.
+    const warnBackToApi = await admin.req('/api/admin/services/pan-to-name-dob-s7', {
       method: 'PATCH',
-      body: { is_enabled: true },
+      body: { fulfillment_mode: 'api', is_enabled: true },
     });
-    assert.equal(warnUnpause.status, 200);
-    assert.equal(warnUnpause.data.data.is_enabled, false);
-    assert.ok(warnUnpause.data.data.warning);
+    assert.equal(warnBackToApi.status, 200);
+    assert.equal(warnBackToApi.data.data.is_enabled, false);
+    assert.ok(warnBackToApi.data.data.warning);
 
     // --- Outage & Empty Fail-Safe ---
     upstreamMode = 'outage';
@@ -185,18 +196,18 @@ test('Daily catalog sync: disables offline services, protects admin pauses, upda
     const fail2 = await admin.req('/api/admin/services/sync', { method: 'POST' });
     assert.equal(fail2.status, 502);
 
-    // Still 81 active services untouched (including local Insurance, PUC & Traffic Challan services)!
+    // 83 active services untouched (only rc-details-s7 admin-paused & pan-to-name-dob-s7 manually forced back to api offline).
     const pubAfterFail = (await user.req('/api/services/catalog')).data.data.categories.flatMap((c) => c.services);
-    assert.equal(pubAfterFail.filter((s) => s.isEnabled).length, 81);
+    assert.equal(pubAfterFail.filter((s) => s.isEnabled).length, 83);
     assert.equal(pubAfterFail.find((s) => s.slug === 'vehicle-insurance-request').isEnabled, true);
     assert.equal(pubAfterFail.find((s) => s.slug === 'vehicle-puc-request').isEnabled, true);
     assert.equal(pubAfterFail.find((s) => s.slug === 'traffic-rto-challan').isEnabled, true);
 
-    // --- Day 2 sync: restores dl-pdf-s7 & ll-exam-pass, updates ll-exam wholesale to ₹45, KEEPS rc-details-s7 paused! ---
+    // --- Day 2 sync: restores upstream_available on dl-pdf-s7 & ll-exam-pass, updates ll-exam wholesale to ₹45, KEEPS rc-details-s7 paused! ---
     upstreamMode = 'day2';
     const sync2 = await admin.req('/api/admin/services/sync', { method: 'POST' });
     assert.equal(sync2.status, 200);
-    assert.equal(sync2.data.data.sync.inactive_count, 2); // rc-details-s7 (admin) + pan-to-name-dob-s7 (upstream)
+    assert.equal(sync2.data.data.sync.inactive_count, 2); // rc-details-s7 (admin) + pan-to-name-dob-s7 (upstream & forced back to api)
     const adm2 = sync2.data.data.services;
 
     const rc2 = adm2.find((s) => s.slug === 'rc-details-s7');
@@ -226,6 +237,43 @@ test('Daily catalog sync: disables offline services, protects admin pauses, upda
     assert.equal(logs[3].status, 'SUCCESS');
     assert.ok(logs[0].changes.some((c) => c.slug === 'dl-pdf-s7' && c.type === 'activated'));
     assert.ok(logs[0].changes.some((c) => c.slug === 'll-exam-pass' && c.type === 'price_changed' && c.to === 45));
+    assert.ok(logs[3].changes.some((c) => c.slug === 'dl-pdf-s7' && c.type === 'switched_to_manual'));
+
+    // Email alert fires ONCE when a service transitions online -> paused, never repeats on consecutive offline syncs.
+    const sentEmails = [];
+    const spyMailer = {
+      enabled: true,
+      sendUpstreamPausedAlertEmail: async (payload) => {
+        sentEmails.push(payload);
+        return { ok: true };
+      },
+    };
+    const syncWithMail = createCatalogSyncService(
+      srv.db,
+      { ...srv.config, paymentApprovalEmail: 'alerts@test.local' },
+      {
+        mode: 'mock',
+        fetchServicesCatalog: async () => ({
+          ok: true,
+          services: SERVICES.map((s) => ({
+            slug: s.slug,
+            name: s.name,
+            price: s.wholesalePriceInr,
+            available: s.slug !== 'gstin-full-profile',
+          })),
+        }),
+      },
+      spyMailer
+    );
+    const mailSync1 = await syncWithMail.syncCatalog({ reason: 'scheduled' });
+    assert.equal(mailSync1.ok, true);
+    assert.equal(sentEmails.length, 1);
+    assert.deepEqual(sentEmails[0].services.map((s) => s.slug), ['gstin-full-profile']);
+    assert.equal(sentEmails[0].to, 'alerts@test.local');
+    // Second consecutive sync with same paused service does NOT duplicate email alert.
+    const mailSync2 = await syncWithMail.syncCatalog({ reason: 'scheduled' });
+    assert.equal(mailSync2.ok, true);
+    assert.equal(sentEmails.length, 1);
 
     // Simulate last success being >24h old -> shouldRunStartupSync() returns true again.
     const oldTs = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
