@@ -69,8 +69,18 @@
   function renderPills() {
     const typeBox = $('dirTypePills');
     const catBox = $('dirCatPills');
+    const typeSel = $('dirTypeSelect');
+    const catSel = $('dirCatSelect');
     clear(typeBox);
     clear(catBox);
+
+    if (typeSel) {
+      clear(typeSel);
+      for (const [key, label] of TYPE_FILTERS) {
+        typeSel.appendChild(el('option', { value: key, text: label }));
+      }
+      typeSel.value = dirState.typeFilter;
+    }
 
     for (const [key, label] of TYPE_FILTERS) {
       typeBox.appendChild(
@@ -88,6 +98,15 @@
     }
 
     const cats = dirState.catalog?.categories || [];
+    if (catSel) {
+      clear(catSel);
+      catSel.appendChild(el('option', { value: 'all', text: `All Categories (${dirState.catalog.totalServices})` }));
+      for (const c of cats) {
+        catSel.appendChild(el('option', { value: c.id, text: `${c.name.replace(/ Services$/, '')} (${c.services.length})` }));
+      }
+      catSel.value = dirState.categoryId;
+    }
+
     catBox.appendChild(
       el('button', {
         type: 'button',
@@ -279,6 +298,24 @@
     if (searchInput) {
       searchInput.addEventListener('input', () => {
         dirState.query = searchInput.value;
+        renderDirectory();
+      });
+    }
+
+    const typeSel = $('dirTypeSelect');
+    if (typeSel) {
+      typeSel.addEventListener('change', () => {
+        dirState.typeFilter = typeSel.value || 'all';
+        renderPills();
+        renderDirectory();
+      });
+    }
+
+    const catSel = $('dirCatSelect');
+    if (catSel) {
+      catSel.addEventListener('change', () => {
+        dirState.categoryId = catSel.value || 'all';
+        renderPills();
         renderDirectory();
       });
     }

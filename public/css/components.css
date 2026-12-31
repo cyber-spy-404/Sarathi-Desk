@@ -4239,8 +4239,24 @@ a.feat-card {
 /* ============================================================================
    ALL SERVICES & SUB-SERVICES DIRECTORY (/services)
    ============================================================================ */
+.dir-mobile-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.dir-mobile-filters .select {
+  min-height: 44px;
+}
+
+@media (max-width: 359px) {
+  .dir-mobile-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .dir-pills {
-  display: flex;
+  display: none;
   align-items: center;
   gap: 6px;
   flex-wrap: nowrap;
@@ -4257,7 +4273,11 @@ a.feat-card {
 }
 
 @media (min-width: 900px) {
+  .dir-mobile-filters {
+    display: none;
+  }
   .dir-pills {
+    display: flex;
     flex-wrap: wrap;
     overflow-x: visible;
   }
