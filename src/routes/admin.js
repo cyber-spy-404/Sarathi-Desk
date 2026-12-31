@@ -271,7 +271,7 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
     const q = String(req.query.q || '').trim().slice(0, 80);
     const st = String(req.query.status || '').trim().toUpperCase();
 
-    if (st && !ADMIN_ORDER_STATUS_ALLOWLIST.has(st)) {
+    if (st && st !== 'REFUNDED' && !ADMIN_ORDER_STATUS_ALLOWLIST.has(st)) {
       return res.json({ status: true, data: { orders: [] } });
     }
 
@@ -279,7 +279,9 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
                FROM orders o JOIN users u ON u.id = o.user_id WHERE 1=1`;
     const params = [];
 
-    if (st) {
+    if (st === 'REFUNDED') {
+      sql += ' AND o.user_refunded = 1';
+    } else if (st) {
       sql += ' AND o.order_status = ?';
       params.push(st);
     }
@@ -1376,15 +1378,47 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
     return res.json({ status: true, data: result });
   });
 
-  router.get('/service-orders', (_req, res) => {
+  const ADMIN_SERVICE_ORDER_STATUS_MAP = Object.freeze({
+    PENDING: ['PENDING'],
+    PROCESSING: ['SUBMITTING'],
+    SUBMITTING: ['SUBMITTING'],
+    COMPLETED: ['SUCCESS'],
+    SUCCESS: ['SUCCESS'],
+    REJECTED: ['FAILED', 'REFUNDED'],
+    FAILED: ['FAILED'],
+    REFUNDED: ['REFUNDED'],
+  });
+
+  router.get('/service-orders', (req, res) => {
     if (!catalogService) return res.json({ status: true, data: { orders: [] } });
-    const rows = db
-      .prepare(
-        `SELECT so.*, u.name AS user_name, u.email AS user_email, u.phone AS user_phone
-         FROM service_orders so JOIN users u ON u.id = so.user_id
-         ORDER BY so.created_at DESC LIMIT 200`
-      )
-      .all();
+    const q = String(req.query.q || '').trim().slice(0, 80);
+    const st = String(req.query.status || '').trim().toUpperCase();
+
+    let sql = `SELECT so.*, u.name AS user_name, u.email AS user_email, u.phone AS user_phone
+               FROM service_orders so JOIN users u ON u.id = so.user_id
+               WHERE 1=1`;
+    const params = [];
+
+    if (st) {
+      const mapped = Object.prototype.hasOwnProperty.call(ADMIN_SERVICE_ORDER_STATUS_MAP, st)
+        ? ADMIN_SERVICE_ORDER_STATUS_MAP[st]
+        : null;
+      if (!mapped) {
+        return res.json({ status: true, data: { orders: [] } });
+      }
+      sql += ` AND so.status IN (${mapped.map(() => '?').join(', ')})`;
+      params.push(...mapped);
+    }
+    if (q) {
+      const escaped = q.replace(/[\\%_]/g, '\\$&');
+      const like = `%${escaped}%`;
+      sql +=
+        " AND (so.order_code LIKE ? ESCAPE '\\' OR so.service_slug LIKE ? ESCAPE '\\' OR so.request_summary LIKE ? ESCAPE '\\' OR so.primeapi_ref_id LIKE ? ESCAPE '\\' OR u.name LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\' OR u.phone LIKE ? ESCAPE '\\')";
+      params.push(like, like, like, like, like, like, like);
+    }
+    sql += ' ORDER BY so.created_at DESC LIMIT 300';
+
+    const rows = db.prepare(sql).all(...params);
     res.json({
       status: true,
       data: { orders: rows.map((r) => catalogService.formatServiceOrder(r, { includeAdmin: true })) },

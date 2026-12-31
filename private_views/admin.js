@@ -8,6 +8,7 @@
     mode: 'mock',
     primeapiTopupUrl: 'https://primeapi.site/public/client/add_money',
     orders: [],
+    serviceOrders: [],
     manualQueue: [],
     manualLlOrders: [],
     topups: [],
@@ -1223,11 +1224,12 @@
 
   async function refreshAll() {
     try {
-      const [ovRes, ordRes, manRes, topRes, rstRes, cfgRes] = await Promise.all([
+      const qEnc = encodeURIComponent($('admOrderSearch').value.trim());
+      const stEnc = encodeURIComponent($('admOrderStatusFilter').value);
+      const [ovRes, ordRes, svcOrdRes, manRes, topRes, rstRes, cfgRes] = await Promise.all([
         request('/api/admin/overview'),
-        request(
-          `/api/admin/orders?q=${encodeURIComponent($('admOrderSearch').value.trim())}&status=${encodeURIComponent($('admOrderStatusFilter').value)}`
-        ),
+        request(`/api/admin/orders?q=${qEnc}&status=${stEnc}`),
+        request(`/api/admin/service-orders?q=${qEnc}&status=${stEnc}`),
         request('/api/admin/manual-queue'),
         request('/api/admin/wallet-topups'),
         request('/api/admin/password-resets'),
@@ -1237,6 +1239,7 @@
       renderOverview(ovRes.data);
       renderLlModeControls(cfgRes.data);
       state.orders = ordRes.data.orders || [];
+      state.serviceOrders = svcOrdRes.data.orders || [];
       state.manualQueue = manRes.data.orders || [];
       state.manualLlOrders = manRes.data.ll_orders || [];
       state.topups = topRes.data.topups || [];
@@ -2411,10 +2414,81 @@
     container.appendChild(wrap);
   }
 
+  function openServiceOrderDetailsModal(so) {
+    const cleanResp =
+      so.response_data && typeof so.response_data === 'object'
+        ? Object.fromEntries(
+            Object.entries(so.response_data).filter(
+              ([k, v]) => !/(base64|pdf_data|photo|image_bytes)/i.test(k) && String(v ?? '').length < 4000
+            )
+          )
+        : null;
+    const footer = [];
+    if (so.has_file) {
+      footer.push(
+        el('a', {
+          class: 'btn btn-primary',
+          href: `/api/services/orders/${so.id}/file?download=1`,
+          text: 'Download File',
+        })
+      );
+    }
+    footer.push(el('button', { type: 'button', class: 'btn btn-secondary', text: 'Close', onClick: () => closeModal() }));
+    openModal({
+      title: `${so.service_name} — ${so.order_code}`,
+      subtitle: `${formatIst(so.created_at)} · ${so.user_name || '—'} (${so.user_email || ''})`,
+      wide: true,
+      bodyNodes: [
+        el(
+          'div',
+          { class: 'card-subtle kv-list' },
+          el('span', { class: 'kv-key', text: 'Order Code' }),
+          el('span', { class: 'kv-val mono', text: so.order_code }),
+          el('span', { class: 'kv-key', text: 'Status' }),
+          el('span', { class: 'kv-val' }, statusBadge(so.status)),
+          el('span', { class: 'kv-key', text: 'Charged / Cost' }),
+          el('span', {
+            class: 'kv-val mono',
+            text: `${formatInr(so.price_charged_inr)} / ${so.wholesale_cost_inr !== null ? formatInr(so.wholesale_cost_inr) : '—'}${so.refunded ? ' (Refunded)' : ''}`,
+          }),
+          el('span', { class: 'kv-key', text: 'Reference ID' }),
+          el('span', { class: 'kv-val mono', text: so.primeapi_ref_id || '—' }),
+          so.primeapi_message ? el('span', { class: 'kv-key', text: 'Message' }) : null,
+          so.primeapi_message ? el('span', { class: 'kv-val', text: so.primeapi_message }) : null,
+          so.request_summary ? el('span', { class: 'kv-key', text: 'Inputs' }) : null,
+          so.request_summary ? el('span', { class: 'kv-val' }, renderInputChips(so.request_summary)) : null
+        ),
+        cleanResp && Object.keys(cleanResp).length
+          ? el(
+              'pre',
+              {
+                class: 'card-subtle mono',
+                style: 'margin:0;padding:12px;font-size:12px;overflow:auto;max-height:260px;white-space:pre-wrap;word-break:break-word;',
+                text: JSON.stringify(cleanResp, null, 2),
+              }
+            )
+          : null,
+      ],
+      footerNodes: footer,
+    });
+  }
+
   function renderAllOrders() {
     const container = $('admOrdersContainer');
     clear(container);
-    if (!state.orders.length) {
+    const typeFilter = String($('admOrderTypeFilter')?.value || 'all');
+    const llList = typeFilter === 'service' ? [] : state.orders.map((o) => ({ _kind: 'll_exam', _ts: o.created_at || '', item: o }));
+    const svcList =
+      typeFilter === 'll_exam'
+        ? []
+        : (state.serviceOrders || []).map((so) => ({ _kind: 'service', _ts: so.created_at || '', item: so }));
+    const merged = [...llList, ...svcList].sort((a, b) => {
+      const ta = a._ts ? Date.parse(a._ts) || 0 : 0;
+      const tb = b._ts ? Date.parse(b._ts) || 0 : 0;
+      return tb - ta;
+    });
+
+    if (!merged.length) {
       const f = String($('admOrderStatusFilter')?.value || '').toUpperCase();
       const q = String($('admOrderSearch')?.value || '').trim();
       const admMap = {
@@ -2422,14 +2496,15 @@
         PAYMENT_SUBMITTED: { tone: 'pending', title: 'No pending approval', description: 'No order payments are awaiting admin approval.' },
         PAYMENT_REJECTED: { tone: 'rejected', title: 'No rejected payments', description: 'No order payments were rejected.' },
         SUBMISSION_FAILED: { tone: 'rejected', title: 'No failed submissions', description: 'No orders need manual submission retry.' },
-        PENDING: { tone: 'pending', title: 'No pending orders', description: 'No LL Exam orders are waiting in the queue.' },
-        PROCESSING: { tone: 'processing', title: 'No processing orders', description: 'No LL Exam orders are currently processing.' },
+        PENDING: { tone: 'pending', title: 'No pending orders', description: 'No orders are waiting in the queue.' },
+        PROCESSING: { tone: 'processing', title: 'No processing orders', description: 'No orders are currently processing.' },
         COMPLETED: { tone: 'approved', title: 'No completed orders', description: 'No completed orders match yet.' },
         REJECTED: { tone: 'rejected', title: 'No rejected orders', description: 'No orders have been rejected.' },
+        REFUNDED: { tone: 'neutral', title: 'No refunded orders', description: 'No orders have been refunded yet.' },
       };
       const spec = q
-        ? { tone: 'neutral', title: 'No matching orders', description: 'Try clearing the search query or status filter.' }
-        : admMap[f] || { tone: 'neutral', title: 'No orders yet', description: 'Customer LL Exam orders will appear here.' };
+        ? { tone: 'neutral', title: 'No matching orders', description: 'Try clearing the search query or filters.' }
+        : admMap[f] || { tone: 'neutral', title: 'No orders yet', description: 'Customer LL Exam and service orders will appear here.' };
       container.appendChild(
         renderEmptyState({
           iconPaths: ['M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'],
@@ -2444,10 +2519,108 @@
     const wrap = el('div', { class: 'table-wrap' });
     const tbl = el('table');
     tbl.appendChild(
-      el('thead', {}, el('tr', {}, ['Order / PrimeAPI', 'Customer / App', 'Revenue / Cost', 'Status', 'Actions'].map((h) => el('th', { text: h }))))
+      el('thead', {}, el('tr', {}, ['Order / Service', 'Customer / Details', 'Revenue / Cost', 'Status', 'Actions'].map((h) => el('th', { text: h }))))
     );
     const tbody = el('tbody');
-    for (const o of state.orders) {
+    for (const entry of merged) {
+      if (entry._kind === 'service') {
+        const so = entry.item;
+        const actions = el('div', { class: 'cell-actions' });
+        if (so.status === 'PENDING') {
+          actions.appendChild(
+            el('button', {
+              type: 'button',
+              class: 'btn btn-primary btn-sm',
+              text:
+                so.service_slug === 'traffic-rto-challan' && !so.paid
+                  ? so.challan_stage === 'AWAITING_PAYMENT'
+                    ? 'Update Price Proof'
+                    : 'Set Price Proof & Quote'
+                  : 'Complete & Upload',
+              onClick: () =>
+                so.service_slug === 'traffic-rto-challan' && !so.paid
+                  ? openChallanQuoteModal(so)
+                  : openCompleteManualModal(so),
+            })
+          );
+          actions.appendChild(
+            el('button', {
+              type: 'button',
+              class: 'btn btn-danger btn-sm',
+              text: so.service_slug === 'traffic-rto-challan' && !so.paid ? 'Reject' : 'Reject & Refund',
+              onClick: () => openRejectManualModal(so),
+            })
+          );
+        }
+        if (so.has_file) {
+          actions.appendChild(
+            el('a', {
+              class: 'btn btn-secondary btn-sm',
+              href: `/api/services/orders/${so.id}/file?download=1`,
+              text: 'Download',
+            })
+          );
+        }
+        actions.appendChild(
+          el('button', {
+            type: 'button',
+            class: 'btn btn-ghost btn-sm',
+            text: 'Details',
+            onClick: () => openServiceOrderDetailsModal(so),
+          })
+        );
+
+        const profit =
+          so.status === 'SUCCESS' && !so.refunded && so.wholesale_cost_inr !== null
+            ? Math.round((Number(so.price_charged_inr || 0) - Number(so.wholesale_cost_inr || 0)) * 100) / 100
+            : null;
+        tbody.appendChild(
+          el(
+            'tr',
+            {},
+            el(
+              'td',
+              {},
+              el(
+                'div',
+                { class: 'cell-stack' },
+                el('span', { class: 'mono', style: 'font-weight:600;', text: so.order_code }),
+                el('span', { style: 'font-weight:600;font-size:12.5px;', text: so.service_name || so.service_slug }),
+                el('span', { class: 'cell-sub mono', text: `${formatIst(so.created_at)} · ${so.primeapi_ref_id || 'Local / Manual'}` })
+              )
+            ),
+            el(
+              'td',
+              {},
+              el(
+                'div',
+                { class: 'cell-stack' },
+                el('span', { text: `${so.user_name || '—'}${so.user_phone ? ` • ${so.user_phone}` : ''}` }),
+                so.user_email ? el('span', { class: 'cell-sub mono', text: so.user_email }) : null,
+                so.request_summary ? renderInputChips(so.request_summary) : null
+              )
+            ),
+            el(
+              'td',
+              {},
+              el(
+                'div',
+                { class: 'cell-stack' },
+                el('span', { class: 'mono', text: `${formatInr(so.price_charged_inr)} / ${so.wholesale_cost_inr !== null ? formatInr(so.wholesale_cost_inr) : '—'}` }),
+                el('span', {
+                  class: 'cell-sub mono',
+                  text: so.refunded ? 'Refunded' : profit !== null ? `Profit ${formatInr(profit)}` : so.status,
+                })
+              )
+            ),
+            el('td', {}, statusBadge(so.status)),
+            el('td', {}, actions)
+          )
+        );
+        continue;
+      }
+
+      const o = entry.item;
       const actions = el('div', { class: 'cell-actions' });
 
       actions.appendChild(
@@ -2591,7 +2764,7 @@
         el(
           'tr',
           {},
-          el('td', {}, el('div', { class: 'cell-stack' }, el('span', { class: 'mono', style: 'font-weight:600;', text: o.order_code }), el('span', { class: 'cell-sub mono', text: o.primeapi_served_by === 'MANUAL' ? 'MANUAL DESK' : (o.primeapi_order_id || 'Not submitted') }))),
+          el('td', {}, el('div', { class: 'cell-stack' }, el('span', { class: 'mono', style: 'font-weight:600;', text: o.order_code }), el('span', { style: 'font-weight:600;font-size:12.5px;', text: 'LL Exam Pass' }), el('span', { class: 'cell-sub mono', text: `${formatIst(o.created_at)} · ${o.primeapi_served_by === 'MANUAL' ? 'MANUAL DESK' : (o.primeapi_order_id || 'Not submitted')}` }))),
           el('td', {}, el('div', { class: 'cell-stack' }, el('span', { text: `${o.user_name} • ${o.application_id}` }), el('span', { class: 'cell-sub mono', text: `UTR: ${o.utr || '—'} • ${o.state}` }))),
           el('td', {}, el('div', { class: 'cell-stack' }, el('span', { class: 'mono', text: `${formatInr(o.price_charged_inr)} / ${o.wholesale_cost_inr !== null ? formatInr(o.wholesale_cost_inr) : '—'}` }), el('span', { class: 'cell-sub mono', text: o.net_profit_inr !== null ? `Profit ${formatInr(o.net_profit_inr)}` : o.payment_status }))),
           el('td', {}, statusBadge(o.order_status)),
@@ -4032,6 +4205,7 @@
       deb = setTimeout(refreshAll, 260);
     });
     $('admOrderStatusFilter').addEventListener('change', refreshAll);
+    if ($('admOrderTypeFilter')) $('admOrderTypeFilter').addEventListener('change', renderAllOrders);
 
     $('adminLoginForm').addEventListener('submit', async (e) => {
       e.preventDefault();

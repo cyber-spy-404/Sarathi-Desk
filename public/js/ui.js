@@ -73,6 +73,8 @@
     PENDING: { label: 'Pending', cls: 'badge-warn' },
     PROCESSING: { label: 'Processing', cls: 'badge-info' },
     COMPLETED: { label: 'Completed', cls: 'badge-success' },
+    SUCCESS: { label: 'Completed', cls: 'badge-success' },
+    FAILED: { label: 'Failed', cls: 'badge-danger' },
     REJECTED: { label: 'Rejected', cls: 'badge-danger' },
     CANCELLED: { label: 'Cancelled', cls: 'badge-danger' },
     SENT: { label: 'SMS Sent', cls: 'badge-success' },

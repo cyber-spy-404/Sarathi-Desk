@@ -205,7 +205,7 @@
         <div class="card-header" style="flex-wrap:wrap;gap:12px;">
           <div>
             <h2 class="card-title">All Orders</h2>
-            <p class="card-desc">Switch LL Exam between Auto (API), Manual Desk, or Pause/Turn Off. Upload completion screenshots manually anytime.</p>
+            <p class="card-desc">All LL Exam and service orders across the portal. Switch LL Exam between Auto (API), Manual Desk, or Pause/Turn Off.</p>
           </div>
           <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;">
             <span id="admLlModeBadge" class="badge badge-success">AUTO (API)</span>
@@ -216,7 +216,12 @@
           </div>
         </div>
         <div class="table-toolbar">
-          <input id="admOrderSearch" class="input table-search" type="search" placeholder="Search order code, app no., UTR, user email or phone…" aria-label="Search all orders" />
+          <input id="admOrderSearch" class="input table-search" type="search" placeholder="Search order code, service, app no., UTR, user email or phone…" aria-label="Search all orders" />
+          <select id="admOrderTypeFilter" class="select" style="max-width:190px;" aria-label="Filter order type">
+            <option value="all">All services</option>
+            <option value="ll_exam">LL Exam only</option>
+            <option value="service">Other services</option>
+          </select>
           <select id="admOrderStatusFilter" class="select" style="max-width:220px;" aria-label="Filter order status">
             <option value="">All statuses</option>
             <option value="AWAITING_PAYMENT">Awaiting Payment</option>
@@ -227,6 +232,7 @@
             <option value="PROCESSING">Processing</option>
             <option value="COMPLETED">Completed</option>
             <option value="REJECTED">Rejected</option>
+            <option value="REFUNDED">Refunded</option>
           </select>
         </div>
         <div id="admOrdersContainer"></div>
@@ -402,9 +408,9 @@
   <script src="/js/guard.js"></script>
   <script src="/js/motion.js?v=20261230a"></script>
   <script src="/js/api.js"></script>
-  <script src="/js/ui.js?v=20261227b"></script>
+  <script src="/js/ui.js?v=20261231a"></script>
   <script src="/js/push-client.js?v=20261231a"></script>
-  <script src="/js/admin.js?v=20261231e"></script>
+  <script src="/js/admin.js?v=20261231f"></script>
   <script src="/js/pwa.js?v=20261227e"></script>
 </body>
 </html>
