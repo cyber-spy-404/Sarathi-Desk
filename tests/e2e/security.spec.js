@@ -457,10 +457,16 @@ test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
     });
     expect(idor).toEqual({ ord: 404, shot: 403, topup: 404 });
 
-    // Admin Console Delete User flow (modal confirmation required, removes user row cleanly)
+    // Admin Console Delete User flow (modal confirmation required, removes user row cleanly) + mobile card layout
     await pageAdm.locator('#admTabUsers').click();
+    await expect(pageAdm.locator('#admUsersContainer .table-wrap.table-mobile-cards')).toBeVisible();
     const otherRow = pageAdm.locator('#admUsersContainer tbody tr', { hasText: 'otherb@test.local' });
     await expect(otherRow).toBeVisible();
+    await expect(otherRow.locator('td').first()).toHaveAttribute('data-label', 'Name');
+    await expect(otherRow.locator('td').nth(1)).toHaveAttribute('data-label', 'Email / Phone');
+    await pageAdm.setViewportSize({ width: 390, height: 844 });
+    expect(await pageAdm.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
+    await pageAdm.setViewportSize({ width: 1280, height: 800 });
     await expect(pageAdm.locator('#admUsersContainer tbody tr', { hasText: 'admin@test.local' }).getByRole('button', { name: /Delete/ })).toHaveCount(0);
     await otherRow.getByRole('button', { name: 'Delete user Other User' }).click();
     const delConfirmBtn = pageAdm.getByRole('button', { name: 'Delete Permanently' });

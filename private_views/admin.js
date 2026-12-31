@@ -1,7 +1,7 @@
 /* SarathiDesk Admin Operations Console (CSP-safe, zero innerHTML) */
 (function () {
   const { request, setCsrfToken, toast } = window.SDApi;
-  const { el, clear, formatInr, formatIst, statusBadge, renderInputChips, renderEmptyState, openModal, closeModal } = window.SDUi;
+  const { el, clear, formatInr, formatIst, statusBadge, renderInputChips, renderEmptyState, openModal, closeModal, enableMobileCards } = window.SDUi;
 
   const state = {
     user: null,
@@ -2621,8 +2621,17 @@
           el(
             'tr',
             {},
-            el('td', { text: u.name }),
-            el('td', { class: 'mono cell-sub', text: `${u.email} • ${u.phone}` }),
+            el('td', { style: 'font-weight:600;', text: u.name }),
+            el(
+              'td',
+              {},
+              el(
+                'div',
+                { class: 'cell-stack' },
+                el('span', { class: 'mono', text: u.email }),
+                el('span', { class: 'mono cell-sub', text: u.phone })
+              )
+            ),
             el('td', {}, el('span', { class: 'badge', text: u.role.toUpperCase() })),
             el('td', { class: 'mono', style: 'font-weight:600;', text: formatInr(u.wallet_balance_inr || 0) }),
             el('td', { class: 'mono', text: String(u.order_count) }),
@@ -2725,6 +2734,7 @@
       }
       tbl.appendChild(tbody);
       wrap.appendChild(tbl);
+      enableMobileCards(wrap);
       container.appendChild(wrap);
     } catch (err) {
       toast(err.message, 'danger');

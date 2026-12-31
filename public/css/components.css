@@ -2115,6 +2115,12 @@ input[type='file']:focus-visible {
   .table-wrap.table-mobile-cards tbody td > .row .btn {
     min-height: 36px;
   }
+
+  .table-wrap.table-mobile-cards tbody td[data-label='Action'] > .cell-actions {
+    flex: 1 1 auto;
+    max-width: none;
+    justify-content: flex-end;
+  }
 }
 
 /* Unified preview-slice footer ("Showing 5 of 24" + "View All (24)" / "Show Less") */
