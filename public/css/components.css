@@ -10,6 +10,10 @@
   display: none !important;
 }
 
+html {
+  scroll-padding-top: 76px;
+}
+
 html,
 body {
   margin: 0;
@@ -433,7 +437,9 @@ img {
 .portal-hero-controls {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--sp-3);
+  max-width: 100%;
 }
 
 .hero-bell-btn {
@@ -1361,7 +1367,7 @@ img {
 /* Forms */
 .form-grid {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-4);
 }
 
@@ -1517,9 +1523,13 @@ input[type='file']:focus-visible {
 
 .settings-split {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-6);
   align-items: start;
+}
+
+.settings-split > * {
+  min-width: 0;
 }
 
 @media (min-width: 860px) {
@@ -3159,9 +3169,14 @@ tbody tr:last-child td:last-child {
 
 .kv-list {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr);
   gap: 8px 16px;
   font-size: 13px;
+}
+
+.kv-val {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .kv-key {
@@ -5638,5 +5653,155 @@ a.feat-card {
   .ll-reset-pass-btn {
     min-height: 44px;
     padding-inline: var(--sp-3);
+  }
+}
+
+/* ============================================================================
+   ALL-DEVICE RESPONSIVE HARDENING (Fold Covers 280-359px, Phones, Tablets)
+   ============================================================================ */
+.card-header > .badge {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.card,
+.stack > *,
+.form-grid > *,
+.portal-hero-copy {
+  min-width: 0;
+}
+
+/* Balanced KPI grids on Tablets (768px), Fold Inner (884px), & Small Laptops (1024px) */
+@media (min-width: 768px) and (max-width: 1079px) {
+  #appStatusSection .kpi-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  #appStatusSection .kpi-card-accent {
+    grid-column: 1 / -1;
+  }
+  #adminAppSection .kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1080px) {
+  #appStatusSection .kpi-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+/* Keep Admin's 6 KPI cards balanced 2x3 on phones (no orphan 1-card bottom row) */
+@media (max-width: 767px) {
+  #adminAppSection .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--sp-3);
+  }
+  #adminAppSection .kpi-card-accent {
+    grid-column: auto;
+  }
+}
+
+@media (min-width: 1080px) and (max-width: 1199px) {
+  #adminAppSection .kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Keep header zero-clip on every phone width (360-479px) */
+@media (max-width: 479px) {
+  .site-header .header-inner {
+    gap: 6px;
+  }
+  .site-header .brand-title,
+  .site-header .brand-sub {
+    display: none;
+  }
+  .site-header .header-left {
+    gap: 6px;
+  }
+  .site-header .header-actions {
+    gap: 4px;
+    min-width: 0;
+  }
+  .site-header .header-actions .btn-sm {
+    padding-inline: 8px;
+    font-size: 11.5px;
+    white-space: nowrap;
+  }
+  .site-header .wallet-pill {
+    gap: 4px;
+    padding: 0 3px 0 9px;
+    font-size: 11.5px;
+    min-height: 36px;
+  }
+  .site-header .wallet-pill-link {
+    min-height: 36px;
+  }
+  .site-header .wallet-pill-add {
+    width: 26px;
+    height: 26px;
+    font-size: 14px;
+  }
+}
+
+/* Ultra-narrow Fold cover screens (280px Galaxy Z Fold, 320px SE, 344px Z Fold 6) */
+@media (max-width: 359px) {
+  .container {
+    padding-inline: 10px;
+  }
+  .card {
+    padding: 14px;
+  }
+  .portal-hero {
+    padding: var(--sp-5) var(--sp-4) 40px;
+  }
+  .portal-hero-copy h1 {
+    font-size: 21px;
+  }
+  .portal-hero-controls {
+    gap: 8px;
+  }
+  .site-header .header-inner {
+    min-height: 56px;
+    gap: 4px;
+  }
+  .site-header .brand-mark {
+    width: 30px;
+    height: 30px;
+  }
+  .site-header .hamburger-btn,
+  .site-header .icon-btn {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+  }
+  .site-header .header-actions .btn-sm {
+    min-height: 34px;
+    padding-inline: 7px;
+    font-size: 11px;
+  }
+  .site-header .wallet-pill {
+    padding: 0 9px;
+    min-height: 34px;
+    font-size: 11px;
+  }
+  .site-header .wallet-pill-link {
+    min-height: 34px;
+  }
+  /* Hide + icon on <=359px because balance itself links directly to Wallet */
+  .site-header .wallet-pill-add {
+    display: none;
+  }
+  .hot-services-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kv-list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .kv-list > .kv-val {
+    margin-bottom: 6px;
   }
 }
