@@ -329,7 +329,7 @@ img {
   padding: 0 5px;
   border-radius: var(--r-pill);
   background: var(--accent);
-  color: #ffffff;
+  color: var(--accent-ink);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 10px;
@@ -1415,7 +1415,7 @@ img {
   padding: 2px 6px;
   border-radius: var(--r-pill);
   background: var(--accent);
-  color: #ffffff;
+  color: var(--accent-ink);
 }
 
 /* Forms */
@@ -1655,7 +1655,7 @@ input[type='file']:focus-visible {
   border: 0;
   border-radius: var(--r-pill);
   background: var(--accent);
-  color: #ffffff;
+  color: var(--accent-ink);
   font-size: 16px;
   font-weight: 700;
   line-height: 1;
@@ -4357,7 +4357,7 @@ a.feat-card {
 .dir-pill.is-active {
   background: var(--accent);
   border-color: var(--accent);
-  color: #ffffff;
+  color: var(--accent-ink);
 }
 
 @media (hover: hover) {
@@ -5878,4 +5878,129 @@ a.feat-card {
   .kv-list > .kv-val {
     margin-bottom: 6px;
   }
+}
+
+/* ============================================================================
+   PREMIUM OBSIDIAN DARK-THEME SURFACE CRAFT (Zero Light-Mode Impact)
+   ============================================================================ */
+:root[data-theme='dark'] .site-header {
+  border-bottom-color: rgba(186, 214, 255, 0.11);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03), 0 8px 24px rgba(0, 0, 0, 0.38);
+}
+
+:root[data-theme='dark'] .bottom-nav {
+  border-top-color: rgba(186, 214, 255, 0.12);
+  box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(214, 232, 255, 0.08);
+}
+
+:root[data-theme='dark'] .card,
+:root[data-theme='dark'] .feed-card,
+:root[data-theme='dark'] .table-wrap,
+:root[data-theme='dark'] .support-link {
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.025) 0%, rgba(255, 255, 255, 0) 42%);
+}
+
+:root[data-theme='dark'] .portal-hero .btn-secondary {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--hero-ink);
+  border-color: rgba(200, 224, 255, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+
+@media (hover: hover) {
+  :root[data-theme='dark'] .portal-hero .btn-secondary:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.14);
+    border-color: rgba(200, 224, 255, 0.34);
+  }
+  :root[data-theme='dark'] .hot-card:hover,
+  :root[data-theme='dark'] .subsvc-card:hover,
+  :root[data-theme='dark'] .cat-card:hover {
+    border-color: rgba(108, 180, 255, 0.34);
+    box-shadow: inset 0 1px 0 rgba(214, 232, 255, 0.16), 0 14px 36px rgba(0, 0, 0, 0.56);
+  }
+}
+
+:root[data-theme='dark'] .hero-search-box {
+  background: rgba(8, 14, 26, 0.94);
+  border-color: rgba(165, 205, 255, 0.18);
+  box-shadow: inset 0 1px 0 rgba(214, 232, 255, 0.1), 0 12px 32px rgba(0, 0, 0, 0.56);
+}
+
+:root[data-theme='dark'] .input,
+:root[data-theme='dark'] .select,
+:root[data-theme='dark'] .textarea {
+  background-color: rgba(4, 9, 18, 0.72);
+  border-color: rgba(148, 190, 248, 0.18);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.36);
+}
+
+:root[data-theme='dark'] .input:focus-visible,
+:root[data-theme='dark'] .select:focus-visible,
+:root[data-theme='dark'] .textarea:focus-visible {
+  border-color: var(--accent);
+  background-color: rgba(6, 12, 24, 0.92);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28), 0 0 0 3px var(--accent-soft);
+}
+
+:root[data-theme='dark'] .btn-secondary {
+  background: rgba(255, 255, 255, 0.045);
+  border-color: rgba(186, 214, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 3px rgba(0, 0, 0, 0.32);
+}
+
+@media (hover: hover) {
+  :root[data-theme='dark'] .btn-secondary:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.085);
+    border-color: rgba(186, 214, 255, 0.26);
+  }
+}
+
+:root[data-theme='dark'] thead th {
+  background: rgba(17, 27, 46, 0.76);
+  border-bottom-color: rgba(148, 184, 232, 0.12);
+}
+
+:root[data-theme='dark'] tbody tr {
+  border-bottom-color: rgba(148, 184, 232, 0.08);
+}
+
+:root[data-theme='dark'] .kpi-card-accent {
+  background: linear-gradient(160deg, rgba(108, 180, 255, 0.13) 0%, var(--glass-bg) 72%);
+  border-color: rgba(108, 180, 255, 0.28);
+}
+
+:root[data-theme='dark'] .kpi-status-pending {
+  background: radial-gradient(circle at 12% 0%, rgba(251, 191, 36, 0.14), transparent 62%), var(--glass-bg);
+  border-color: rgba(251, 191, 36, 0.22);
+}
+
+:root[data-theme='dark'] .kpi-status-processing {
+  background: radial-gradient(circle at 12% 0%, rgba(108, 180, 255, 0.14), transparent 62%), var(--glass-bg);
+  border-color: rgba(108, 180, 255, 0.22);
+}
+
+:root[data-theme='dark'] .kpi-status-approved {
+  background: radial-gradient(circle at 12% 0%, rgba(52, 211, 153, 0.13), transparent 62%), var(--glass-bg);
+  border-color: rgba(52, 211, 153, 0.22);
+}
+
+:root[data-theme='dark'] .kpi-status-rejected {
+  background: radial-gradient(circle at 12% 0%, rgba(248, 113, 113, 0.13), transparent 62%), var(--glass-bg);
+  border-color: rgba(248, 113, 113, 0.22);
+}
+
+:root[data-theme='dark'] .toast {
+  background: rgba(11, 18, 32, 0.94);
+  border-color: rgba(186, 214, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(214, 232, 255, 0.12), 0 14px 36px rgba(0, 0, 0, 0.56);
+}
+
+:root[data-theme='dark'] .tabs {
+  background: rgba(9, 15, 28, 0.78);
+  border-color: rgba(186, 214, 255, 0.12);
+}
+
+:root[data-theme='dark'] .auth-trust-item {
+  background: rgba(11, 18, 32, 0.8);
+  border-color: rgba(186, 214, 255, 0.12);
 }

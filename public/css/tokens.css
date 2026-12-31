@@ -165,108 +165,113 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  --bg-canvas: #06132b;
-  --bg-surface: #0a1f44;
-  --bg-subtle: #0d2b57;
-  --bg-elevated: #0d3266;
-  --bg-header: rgba(6, 19, 43, 0.88);
-  --bg-backdrop: rgba(3, 12, 29, 0.78);
+  /* Crafted Midnight Obsidian-Sapphire 4-Tier Surface Ramp (WCAG 2.2 AA/AAA) */
+  --bg-canvas: #050a14;
+  --bg-surface: #0b1220;
+  --bg-subtle: #111b2e;
+  --bg-elevated: #152238;
+  --bg-header: rgba(5, 10, 20, 0.8);
+  --bg-backdrop: rgba(2, 6, 14, 0.78);
 
-  --text-primary: #eaf6ff;
-  --text-secondary: #b9deff;
-  --text-muted: #7eb0dc;
+  /* Crisp Cool-Silver Inks (17.1:1 / 11.3:1 / 6.9:1 on --bg-surface) */
+  --text-primary: #f0f5ff;
+  --text-secondary: #b8cbe4;
+  --text-muted: #849fc0;
 
-  --accent: #5baff9;
-  --accent-hover: #b9deff;
-  --accent-ink: #0a1f44;
-  --accent-soft: rgba(91, 175, 249, 0.16);
-  --accent-border: rgba(91, 175, 249, 0.36);
+  /* Luminous Sapphire Accent (8.6:1 on surface; --accent-ink 8.9:1 on accent) */
+  --accent: #6cb4ff;
+  --accent-hover: #a5d2ff;
+  --accent-ink: #050d1d;
+  --accent-soft: rgba(108, 180, 255, 0.14);
+  --accent-border: rgba(108, 180, 255, 0.34);
 
-  /* Dark-Mode Primary Action & Hot Badge Tokens */
-  --btn-primary-bg: linear-gradient(135deg, #1579e6 0%, #3b9eff 100%);
-  --btn-primary-shadow: 0 6px 20px rgba(21, 121, 230, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.22);
-  --hot-bg: rgba(249, 115, 22, 0.16);
+  /* Jewel Royal-Cobalt Primary Action (6.1:1 -> 4.8:1 white ink contrast) */
+  --btn-primary-bg: linear-gradient(135deg, #145ec4 0%, #1d70dc 100%);
+  --btn-primary-shadow: 0 6px 20px rgba(20, 94, 196, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --hot-bg: rgba(249, 115, 22, 0.12);
   --hot-ink: #fdba74;
-  --hot-border: rgba(251, 146, 60, 0.34);
+  --hot-border: rgba(251, 146, 60, 0.28);
 
-  --hero-grad-start: #0a1f44;
-  --hero-grad-mid: #0d3e7c;
-  --hero-grad-end: #1579e6;
-  --hero-ink: #eaf6ff;
-  --hero-sub-ink: rgba(234, 246, 255, 0.86);
-  --hero-pill-bg: rgba(255, 255, 255, 0.16);
-  --hero-pill-hover: rgba(255, 255, 255, 0.24);
-  --hero-pill-border: rgba(255, 255, 255, 0.32);
-  --hero-border: 1px solid rgba(185, 222, 255, 0.14);
-  --hero-orb-1: rgba(91, 175, 249, 0.24);
-  --hero-orb-2: rgba(185, 222, 255, 0.2);
-  --hero-shadow: 0 16px 42px rgba(3, 12, 29, 0.62);
+  /* Flagship Deep Sapphire Hero (16.6:1 -> 10.8:1 AAA contrast) */
+  --hero-grad-start: #0a1529;
+  --hero-grad-mid: #0e2242;
+  --hero-grad-end: #13366b;
+  --hero-ink: #eef5ff;
+  --hero-sub-ink: rgba(214, 230, 252, 0.86);
+  --hero-pill-bg: rgba(255, 255, 255, 0.08);
+  --hero-pill-hover: rgba(255, 255, 255, 0.15);
+  --hero-pill-border: rgba(200, 224, 255, 0.18);
+  --hero-border: 1px solid rgba(165, 205, 255, 0.16);
+  --hero-orb-1: rgba(108, 180, 255, 0.12);
+  --hero-orb-2: rgba(59, 130, 246, 0.1);
+  --hero-shadow: 0 20px 50px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(214, 232, 255, 0.14);
 
-  --border: rgba(185, 222, 255, 0.14);
-  --border-strong: rgba(185, 222, 255, 0.24);
+  /* Precision Hairline Borders & Outlines */
+  --border: rgba(148, 184, 232, 0.1);
+  --border-strong: rgba(148, 190, 248, 0.2);
   --img-outline: oklch(1 0 0 / 0.1);
   --pass-top-border: var(--accent);
 
-  /* Dark-mode Glacier Blue Frosted Glass Tokens */
-  --glass-bg: rgba(10, 31, 68, 0.7);
-  --glass-bg-strong: rgba(8, 26, 58, 0.86);
-  --glass-bg-soft: rgba(13, 62, 124, 0.44);
-  --glass-border: rgba(185, 222, 255, 0.19);
-  --glass-edge: rgba(91, 175, 249, 0.2);
-  --glass-highlight: inset 0 1px 0 rgba(185, 222, 255, 0.16), inset 0 -1px 0 rgba(3, 12, 29, 0.34);
-  --glass-blur: blur(16px) saturate(155%);
-  --glass-blur-sm: blur(10px) saturate(145%);
-  --glass-shadow: 0 12px 34px rgba(3, 12, 29, 0.48), 0 2px 6px rgba(3, 12, 29, 0.32);
+  /* Smoked Obsidian Glass Surface Tokens */
+  --glass-bg: rgba(11, 18, 32, 0.78);
+  --glass-bg-strong: rgba(9, 16, 30, 0.92);
+  --glass-bg-soft: rgba(17, 27, 46, 0.56);
+  --glass-border: rgba(186, 214, 255, 0.12);
+  --glass-edge: rgba(148, 190, 248, 0.11);
+  --glass-highlight: inset 0 1px 0 rgba(214, 232, 255, 0.1), inset 0 -1px 0 rgba(0, 0, 0, 0.34);
+  --glass-blur: blur(18px) saturate(145%);
+  --glass-blur-sm: blur(12px) saturate(135%);
+  --glass-shadow: 0 12px 32px rgba(0, 0, 0, 0.44), 0 2px 6px rgba(0, 0, 0, 0.28);
   --glass-mesh:
-    radial-gradient(640px 520px at 0% 24%, rgba(21, 121, 230, 0.28), transparent 62%),
-    radial-gradient(680px 540px at 100% 34%, rgba(91, 175, 249, 0.24), transparent 62%),
-    radial-gradient(880px 540px at 50% 100%, rgba(13, 62, 124, 0.42), transparent 66%);
+    radial-gradient(720px 480px at 8% -4%, rgba(29, 112, 220, 0.18), transparent 64%),
+    radial-gradient(640px 460px at 96% 10%, rgba(108, 180, 255, 0.11), transparent 62%),
+    radial-gradient(900px 520px at 50% 105%, rgba(19, 54, 107, 0.26), transparent 68%);
 
   --status-success: #34d399;
-  --status-success-bg: rgba(52, 211, 153, 0.14);
-  --status-success-border: rgba(52, 211, 153, 0.28);
+  --status-success-bg: rgba(52, 211, 153, 0.1);
+  --status-success-border: rgba(52, 211, 153, 0.22);
 
   /* Inherits richer light-green fill + deep-green ink; calibrate edge & shadow for dark glass surfaces */
-  --btn-success-border: rgba(143, 227, 188, 0.5);
-  --btn-success-border-hover: rgba(110, 231, 183, 0.72);
-  --btn-success-shadow: 0 2px 10px rgba(3, 12, 29, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.46);
+  --btn-success-border: rgba(143, 227, 188, 0.45);
+  --btn-success-border-hover: rgba(110, 231, 183, 0.68);
+  --btn-success-shadow: 0 2px 10px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.46);
 
   --status-warn: #fbbf24;
-  --status-warn-bg: rgba(251, 191, 36, 0.14);
-  --status-warn-border: rgba(251, 191, 36, 0.28);
+  --status-warn-bg: rgba(251, 191, 36, 0.1);
+  --status-warn-border: rgba(251, 191, 36, 0.22);
 
   --status-danger: #f87171;
-  --status-danger-bg: rgba(248, 113, 113, 0.14);
-  --status-danger-border: rgba(248, 113, 113, 0.28);
+  --status-danger-bg: rgba(248, 113, 113, 0.1);
+  --status-danger-border: rgba(248, 113, 113, 0.22);
 
-  --status-info: #60a5fa;
-  --status-info-bg: rgba(96, 165, 250, 0.14);
-  --status-info-border: rgba(96, 165, 250, 0.28);
+  --status-info: #6cb4ff;
+  --status-info-bg: rgba(108, 180, 255, 0.1);
+  --status-info-border: rgba(108, 180, 255, 0.22);
 
-  /* Dark-calibrated Pastel Tile Tints */
-  --tile-lavender-bg: rgba(124, 58, 237, 0.15);
-  --tile-lavender-icon: #7c3aed;
-  --tile-peach-bg: rgba(234, 88, 12, 0.15);
-  --tile-peach-icon: #ea580c;
-  --tile-sky-bg: rgba(37, 99, 235, 0.16);
-  --tile-sky-icon: #2563eb;
-  --tile-mint-bg: rgba(5, 150, 105, 0.15);
-  --tile-mint-icon: #059669;
-  --tile-blush-bg: rgba(219, 39, 119, 0.15);
-  --tile-blush-icon: #db2777;
-  --tile-butter-bg: rgba(217, 119, 6, 0.15);
-  --tile-butter-icon: #d97706;
-  --tile-aqua-bg: rgba(13, 148, 136, 0.15);
-  --tile-aqua-icon: #0d9488;
-  --tile-ice-bg: rgba(2, 132, 199, 0.16);
-  --tile-ice-icon: #0284c7;
-  --tile-sage-bg: rgba(22, 163, 74, 0.15);
-  --tile-sage-icon: #16a34a;
+  /* Dark-calibrated Jewel Tile Tints */
+  --tile-lavender-bg: rgba(139, 92, 246, 0.14);
+  --tile-lavender-icon: #8b5cf6;
+  --tile-peach-bg: rgba(249, 115, 22, 0.14);
+  --tile-peach-icon: #f97316;
+  --tile-sky-bg: rgba(59, 130, 246, 0.15);
+  --tile-sky-icon: #3b82f6;
+  --tile-mint-bg: rgba(16, 185, 129, 0.14);
+  --tile-mint-icon: #10b981;
+  --tile-blush-bg: rgba(236, 72, 153, 0.14);
+  --tile-blush-icon: #ec4899;
+  --tile-butter-bg: rgba(245, 158, 11, 0.14);
+  --tile-butter-icon: #f59e0b;
+  --tile-aqua-bg: rgba(20, 184, 166, 0.14);
+  --tile-aqua-icon: #14b8a6;
+  --tile-ice-bg: rgba(14, 165, 233, 0.15);
+  --tile-ice-icon: #0ea5e9;
+  --tile-sage-bg: rgba(34, 197, 94, 0.14);
+  --tile-sage-icon: #22c55e;
 
-  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.36);
-  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.36), 0 8px 24px rgba(0, 0, 0, 0.22);
-  --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.45), 0 20px 44px rgba(0, 0, 0, 0.3);
-  --shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.56), 0 28px 64px rgba(0, 0, 0, 0.42);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.44);
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.42), 0 10px 26px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.52), 0 22px 48px rgba(0, 0, 0, 0.36);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.64), 0 32px 72px rgba(0, 0, 0, 0.48);
 }
 
 /* Suppress transition flash while switching Dark/Light theme (/better-ui) */
