@@ -355,7 +355,7 @@ const RAW_SERVICES = [
 
   // Driving Licence (7)
   ['Driving Licence', 'll-exam-pass-screenshot', 'LL Exam Pass - Screenshot', 'POST', 0, 'image', ['order_id:string*'], 'Download result screenshot of completed LL Exam Pass order.'],
-  ['Driving Licence', 'll-exam-pass-password-reset', 'LL Exam Pass Password Reset', 'POST', 2, 'async', ['application_id:string*'], 'Resend LL test password SMS for an active order.', 'Allowed once per application per day (IST).', 'll_reset'],
+  ['Driving Licence', 'll-exam-pass-password-reset', 'LL Exam Pass Password Reset', 'POST', 2, 'async', ['application_id:string*'], 'Resend LL test password SMS using an Application Number.', 'Allowed once per application per day (IST). Auto-refunded if the reset cannot be processed.', 'll_reset'],
   ['Driving Licence', 'dl-pdf-s7', 'Driving Licence PDF S1', 'GET', 5, 'pdf', ['dl_number:string*', 'dob:string*', 'card_type:string*'], 'Get DL PDF by number, DOB (DD-MM-YYYY), and card type (Smart or Old).'],
   ['Driving Licence', 'dl-advance-pdf-with-photo', 'Driving Licence PDF S2', 'POST', 9, 'pdf', ['dl_no:string*', 'dob:string*'], 'High-quality DL card PDF with applicant photo.'],
   ['Driving Licence', 'dl-hd-pdf-instant', 'Driving Licence PDF S3', 'GET', 8, 'pdf', ['dl_number:string*', 'dob:string*', 'chiptype:string'], 'Instant high-quality DL PDF download.'],

@@ -931,8 +931,10 @@ function createCatalogService(db, config, primeApi, mailer = null) {
       return { ok: false, code: 422, field: validated.field, error: validated.error };
     }
 
-    // For LL Exam Pass Password Reset, accept ONLY Application Number from the user
-    // and resolve the caller's own active order_id server-side (IDOR-safe, ₹0 charged on miss).
+    // For LL Exam Pass Password Reset, accept ANY valid 8-16 digit Application Number.
+    // In API mode, prefer the caller's own active order_id (no cross-user DB leak);
+    // otherwise forward { order_id: appId } directly to PrimeAPI (refused/failed calls auto-refund).
+    // In Manual Desk mode (admin toggle), queue any Application Number directly without PrimeAPI.
     let upstreamParams = validated.params;
     if (service.slug === 'll-exam-pass-password-reset' && pricing.fulfillmentMode !== 'manual') {
       const appId = validated.params.application_id;
@@ -946,15 +948,7 @@ function createCatalogService(db, config, primeApi, mailer = null) {
            ORDER BY created_at DESC LIMIT 1`
         )
         .get(userId, appId);
-      if (!activeOrder) {
-        return {
-          ok: false,
-          code: 404,
-          field: 'application_id',
-          error: 'No active LL Exam order (PENDING or PROCESSING) found for this Application Number in your account.',
-        };
-      }
-      upstreamParams = { order_id: activeOrder.primeapi_order_id };
+      upstreamParams = { order_id: activeOrder ? activeOrder.primeapi_order_id : appId };
     }
 
     const price = pricing.retailPriceInr;

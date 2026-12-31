@@ -394,7 +394,7 @@ test('Wallet-only consistency: HTTP 202 on paid service marks REFUNDED (never un
   }
 });
 
-test('LL Exam Pass Password Reset accepts ONLY Application Number, blocks IDOR/invalid input (₹0 charged), and resolves upstream order_id', async () => {
+test('LL Exam Pass Password Reset accepts any valid Application Number across API mode (with auto-refund on failure) and Manual Desk mode', async () => {
   const llReset = CATALOG_BY_SLUG.get('ll-exam-pass-password-reset');
   assert.deepEqual(llReset.params.map((p) => p.name), ['application_id']);
 
@@ -436,17 +436,50 @@ test('LL Exam Pass Password Reset accepts ONLY Application Number, blocks IDOR/i
     });
     assert.equal(badFmt.status, 422);
 
-    // IDOR: User B cannot trigger reset on User A's Application Number -> 404, ₹0 charged
-    const idor = await userB.req('/api/services/ll-exam-pass-password-reset/execute', {
+    // API mode: external / unowned Application Number forwards { order_id: appId } without leaking User A's order_id
+    let sentUpstreamParams = null;
+    const origExec = srv.primeApi.executeCatalogService;
+    srv.primeApi.executeCatalogService = async (svc, p) => {
+      sentUpstreamParams = { slug: svc.slug, params: p };
+      return { ok: true, charged: 2, ref_id: 'RSTEXT1', message: 'Password SMS resent.', data: { order_status: 'PENDING' } };
+    };
+    const extRes = await userB.req('/api/services/ll-exam-pass-password-reset/execute', {
+      method: 'POST',
+      body: { params: { application_id: '5847638226', order_id: 'SPOOFED_ORDER' } },
+    });
+    assert.equal(extRes.status, 200);
+    assert.deepEqual(sentUpstreamParams, {
+      slug: 'll-exam-pass-password-reset',
+      params: { order_id: '5847638226' },
+    });
+    assert.equal((await userB.req('/api/wallet')).data.data.balance_inr, 480);
+
+    // User B submitting User A's application_id forwards ONLY the typed application_id (never User A's primeapi_order_id)
+    const crossRes = await userB.req('/api/services/ll-exam-pass-password-reset/execute', {
       method: 'POST',
       body: { params: { application_id: '5368219526' } },
     });
-    assert.equal(idor.status, 404);
-    assert.equal((await userB.req('/api/wallet')).data.data.balance_inr, 500);
+    assert.equal(crossRes.status, 200);
+    assert.deepEqual(sentUpstreamParams, {
+      slug: 'll-exam-pass-password-reset',
+      params: { order_id: '5368219526' },
+    });
+    assert.equal((await userB.req('/api/wallet')).data.data.balance_inr, 460);
 
-    // Owner submits ONLY application_id -> server resolves active order_id & forwards upstream
-    let sentUpstreamParams = null;
-    const origExec = srv.primeApi.executeCatalogService;
+    // API mode failure (e.g. upstream 422) auto-refunds wallet cleanly
+    srv.primeApi.executeCatalogService = async () => ({
+      ok: false,
+      code: 422,
+      message: 'No active order found upstream.',
+    });
+    const failRes = await userB.req('/api/services/ll-exam-pass-password-reset/execute', {
+      method: 'POST',
+      body: { params: { application_id: '5999999999' } },
+    });
+    assert.equal(failRes.data.data.order.status, 'REFUNDED');
+    assert.equal((await userB.req('/api/wallet')).data.data.balance_inr, 460);
+
+    // Owner submits ONLY application_id -> server resolves owner's active primeapi_order_id
     srv.primeApi.executeCatalogService = async (svc, p) => {
       sentUpstreamParams = { slug: svc.slug, params: p };
       return { ok: true, charged: 2, ref_id: 'RSTREF1', message: 'Password SMS resent.', data: { order_status: 'PENDING' } };
@@ -455,14 +488,34 @@ test('LL Exam Pass Password Reset accepts ONLY Application Number, blocks IDOR/i
       method: 'POST',
       body: { params: { application_id: '5368219526', order_id: 'SPOOFED_ORDER' } },
     });
-    srv.primeApi.executeCatalogService = origExec;
-
     assert.equal(okRes.status, 200);
     assert.deepEqual(sentUpstreamParams, {
       slug: 'll-exam-pass-password-reset',
       params: { order_id: activePrimeId },
     });
     assert.equal(okRes.data.data.wallet_balance_inr, 380);
+
+    // Manual Desk mode (admin toggle): queues any valid Application Number without calling PrimeAPI
+    let upstreamCalledInManual = false;
+    srv.primeApi.executeCatalogService = async () => {
+      upstreamCalledInManual = true;
+      return { ok: true, charged: 2, ref_id: 'SHOULD_NOT_RUN', data: {} };
+    };
+    const modeRes = await admin.req('/api/admin/services/ll-exam-pass-password-reset', {
+      method: 'PATCH',
+      body: { fulfillment_mode: 'manual' },
+    });
+    assert.equal(modeRes.status, 200);
+    const manualRes = await userB.req('/api/services/ll-exam-pass-password-reset/execute', {
+      method: 'POST',
+      body: { params: { application_id: '5847638226' } },
+    });
+    srv.primeApi.executeCatalogService = origExec;
+
+    assert.equal(upstreamCalledInManual, false);
+    assert.equal(manualRes.status, 200);
+    assert.equal(manualRes.data.data.order.status, 'PENDING');
+    assert.equal((await userB.req('/api/wallet')).data.data.balance_inr, 440);
   } finally {
     await srv.close();
   }
