@@ -101,7 +101,43 @@ test('LL order input validates all 33 exact PrimeAPI states, password length, an
 
   assert.equal(
     validateLlOrderInput({
-      application_id: '123',
+      application_id: '8003527', // 7-digit MP app number allowed
+      dob: '27/06/2006',
+      password: '4HG4DR',
+      state: 'Madhya Pradesh',
+    }).ok,
+    true
+  );
+  assert.equal(
+    validateLlOrderInput({
+      application_id: '123456', // 6-digit min allowed
+      dob: '15/08/1998',
+      password: 'AB12CD',
+      state: 'Uttar Pradesh',
+    }).ok,
+    true
+  );
+  assert.equal(
+    validateLlOrderInput({
+      application_id: '123456789012', // 12-digit max allowed
+      dob: '15/08/1998',
+      password: 'AB12CD',
+      state: 'Uttar Pradesh',
+    }).ok,
+    true
+  );
+  assert.equal(
+    validateLlOrderInput({
+      application_id: '12345', // 5-digit rejected
+      dob: '15/08/1998',
+      password: 'AB12CD',
+      state: 'Uttar Pradesh',
+    }).ok,
+    false
+  );
+  assert.equal(
+    validateLlOrderInput({
+      application_id: '1234567890123', // 13-digit rejected
       dob: '15/08/1998',
       password: 'AB12CD',
       state: 'Uttar Pradesh',

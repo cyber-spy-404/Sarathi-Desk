@@ -339,11 +339,11 @@ function validateServiceParams(service, rawBody) {
 
     if (service.slug === 'll-exam-pass-password-reset' && param.name === 'application_id') {
       const appNo = strVal.replace(/\s+/g, '');
-      if (!/^\d{8,16}$/.test(appNo)) {
+      if (!/^\d{6,12}$/.test(appNo)) {
         return {
           ok: false,
           field: param.name,
-          error: 'Application Number must be 8 to 16 digits.',
+          error: 'Application Number must be 6 to 12 digits.',
         };
       }
       sanitized[param.name] = appNo;
@@ -990,7 +990,7 @@ function createCatalogService(db, config, primeApi, mailer = null, webPush = nul
       return { ok: false, code: 422, field: validated.field, error: validated.error };
     }
 
-    // For LL Exam Pass Password Reset, accept ANY valid 8-16 digit Application Number.
+    // For LL Exam Pass Password Reset, accept ANY valid 6-12 digit Application Number.
     // In API mode, prefer the caller's own active order_id (no cross-user DB leak);
     // otherwise forward { order_id: appId } directly to PrimeAPI (refused/failed calls auto-refund).
     // In Manual Desk mode (admin toggle), queue any Application Number directly without PrimeAPI.

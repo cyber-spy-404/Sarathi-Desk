@@ -299,7 +299,7 @@ function parseParamSpec(raw, slug = '') {
                       : name === 'upi_id'
                         ? 'name@oksbi'
                         : undefined,
-    maxLength: type === 'file' || type === 'checkbox' ? undefined : name === 'application_id' ? 16 : type === 'textarea' ? 400 : 120,
+    maxLength: type === 'file' || type === 'checkbox' ? undefined : name === 'application_id' ? 12 : type === 'textarea' ? 400 : 120,
   };
 }
 

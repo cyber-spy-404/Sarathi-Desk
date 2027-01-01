@@ -497,7 +497,7 @@
         class: 'input mono',
         type: 'text',
         inputmode: 'numeric',
-        maxlength: '18',
+        maxlength: '14',
         autocomplete: 'off',
         placeholder: 'e.g. 5368219526',
         required: true,
@@ -695,7 +695,7 @@
             { class: 'field' },
             el('label', { class: 'field-label', for: 'svcLlAppId', text: 'Application Number *' }),
             appIdInput,
-            el('span', { class: 'field-hint', text: '8 to 16 digits from the Sarathi SMS.' }),
+            el('span', { class: 'field-hint', text: '6 to 12 digits from the Sarathi SMS.' }),
             appIdErr
           ),
           el(

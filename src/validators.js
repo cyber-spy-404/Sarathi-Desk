@@ -4,7 +4,7 @@ const { PRIMEAPI_STATES_SET, PHOTO_MIN_BYTES, PHOTO_MAX_BYTES } = require('./con
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const PHONE_RE = /^[6-9]\d{9}$/;
-const APP_ID_RE = /^\d{8,16}$/;
+const APP_ID_RE = /^\d{6,12}$/;
 const LL_PASSWORD_RE = /^[A-Z0-9]{6}$/;
 const UTR_RE = /^[A-Z0-9]{10,22}$/;
 const UPI_ID_RE = /^[a-zA-Z0-9._-]{2,64}@[a-zA-Z][a-zA-Z0-9]{1,32}$/;
@@ -221,7 +221,7 @@ function validateLlOrderInput(body) {
     return {
       ok: false,
       field: 'application_id',
-      error: 'Application number must be 8 to 16 digits.',
+      error: 'Application number must be 6 to 12 digits.',
     };
   }
 
