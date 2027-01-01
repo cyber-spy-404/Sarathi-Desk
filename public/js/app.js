@@ -359,7 +359,7 @@
     const feed = $('recentOrdersFeed');
     if (!feed) return;
     clear(feed);
-    const sourceOrders = state.allOrders.length ? state.allOrders : state.orders;
+    const sourceOrders = state.allOrdersCombined.length ? state.allOrdersCombined : state.orders;
     const items = sourceOrders.slice(0, 5);
     if (!items.length) {
       feed.appendChild(
@@ -382,11 +382,76 @@
     }
 
     for (const o of items) {
-      const dt = new Date(o.created_at);
+      const isSvc = o._kind === 'svc' || (!o.order_status && Boolean(o.status) && Boolean(o.service_slug));
+      const dt = new Date(o.updated_at || o.created_at);
       const okDate = !Number.isNaN(dt.getTime());
       const month = okDate ? dt.toLocaleString('en-IN', { month: 'short', timeZone: 'Asia/Kolkata' }).toUpperCase() : 'ORD';
       const day = okDate ? dt.toLocaleString('en-IN', { day: '2-digit', timeZone: 'Asia/Kolkata' }) : '—';
       const wk = okDate ? dt.toLocaleString('en-IN', { weekday: 'short', timeZone: 'Asia/Kolkata' }) : '';
+
+      if (isSvc) {
+        const st = o.status;
+        const chipCls =
+          st === 'SUCCESS'
+            ? 'date-chip date-chip-green'
+            : st === 'PENDING' || st === 'SUBMITTING'
+              ? 'date-chip date-chip-amber'
+              : 'date-chip';
+        const isChallan = o.service_slug === 'traffic-rto-challan';
+        const isChallanUnpaid = isChallan && !o.paid;
+        const amtText = isChallan && o.challan_stage === 'AWAITING_QUOTE'
+          ? 'Pending Quote'
+          : formatInr(o.total_amount_inr ?? o.price_charged_inr ?? 0);
+        const sideActions = el('div', { class: 'row', style: 'gap:6px;justify-content:flex-end;' });
+        if (o.has_file && !isChallanUnpaid && (!isChallan || o.file_mime === 'application/pdf')) {
+          sideActions.appendChild(
+            el('a', {
+              class: 'btn btn-download-success btn-sm',
+              href: `/api/services/orders/${o.id}/file?download=1`,
+              download: `${o.order_code}${o.file_mime === 'application/pdf' ? '.pdf' : ''}`,
+              text: o.file_mime === 'application/pdf' ? 'Download PDF' : 'Download',
+            })
+          );
+        }
+        sideActions.appendChild(
+          el('a', {
+            class: 'btn btn-ghost btn-sm',
+            href: `/services/${encodeURIComponent(o.service_slug)}`,
+            text: 'Open',
+          })
+        );
+        feed.appendChild(
+          el(
+            'div',
+            { class: 'feed-row' },
+            el(
+              'div',
+              { class: chipCls, 'aria-hidden': 'true' },
+              el('span', { class: 'date-chip-month', text: month }),
+              el('span', { class: 'date-chip-day', text: day }),
+              el('span', { class: 'date-chip-wk', text: wk })
+            ),
+            el(
+              'div',
+              { class: 'feed-main' },
+              el(
+                'div',
+                { class: 'feed-title' },
+                el('span', { class: 'mono', text: o.order_code }),
+                el('span', { text: ` · ${o.service_name || 'Service Order'}` })
+              ),
+              el('div', { class: 'feed-meta tabular', text: amtText }),
+              o.request_summary ? renderInputChips(o.request_summary) : null,
+              st === 'PROCESSING'
+                ? renderLiveProgress({ label: 'Processing live…', compact: true })
+                : null
+            ),
+            el('div', { class: 'feed-side' }, statusBadge(st), sideActions)
+          )
+        );
+        continue;
+      }
+
       const chipCls =
         o.order_status === 'COMPLETED'
           ? 'date-chip date-chip-green'
@@ -432,7 +497,7 @@
             'div',
             { class: 'feed-main' },
             el('div', { class: 'feed-title mono', text: `${o.order_code} · ${o.application_id}` }),
-            el('div', { class: 'feed-meta', text: `${o.state} • ${formatInr(o.price_charged_inr)}${o.utr ? ` • UTR ${o.utr}` : ''}` }),
+            el('div', { class: 'feed-meta tabular', text: `${o.state} • ${formatInr(o.price_charged_inr)}${o.utr ? ` • UTR ${o.utr}` : ''}` }),
             o.order_status === 'PROCESSING'
               ? renderLiveProgress({ label: 'Processing live…', compact: true })
               : null
