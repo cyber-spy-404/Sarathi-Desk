@@ -38,7 +38,7 @@ function createWalletService(db, config, payflow = null, mailer = null, webPush 
         .sendTelegramNotifications(
           {
             dedupeKey: utr ? `wallet:utr:${refCode}:${utr}` : `wallet:req:${refCode}`,
-            requestType: 'payment_request',
+            requestType: 'wallet_topup',
             emoji: '💳',
             title: utr ? 'NEW WALLET PAYMENT SUBMISSION' : 'NEW WALLET TOP-UP REQUEST',
             requestId: refCode,

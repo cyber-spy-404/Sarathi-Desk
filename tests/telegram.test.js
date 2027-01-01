@@ -84,7 +84,7 @@ test('Telegram dual-admin delivery: both succeed, partial failure isolation, bot
     });
     const res1 = await tgBoth.sendTelegramNotifications({
       dedupeKey: 'req:both-1',
-      requestType: 'service_order',
+      requestType: 'manual_order',
       requestId: 'SV1001',
       customerName: 'Rahim',
       customerMobile: '9876543210',
@@ -95,10 +95,37 @@ test('Telegram dual-admin delivery: both succeed, partial failure isolation, bot
     assert.equal(res1.failed, 0);
     assert.deepEqual(calls.map((c) => c.chatId).sort(), [ADMIN_1, ADMIN_2]);
 
+    // Disallowed/noisy notification types are strictly muted from Telegram (0 API calls, 0 DB rows).
+    for (const mutedType of [
+      'service_order',
+      'order_outcome',
+      'low_balance',
+      'provider_paused',
+      'system_alert',
+      'admin_security',
+      'submission_failed',
+      'payment_request',
+      '',
+    ]) {
+      const mutedRes = await tgBoth.sendTelegramNotifications({
+        dedupeKey: `muted:${mutedType || 'empty'}`,
+        requestType: mutedType,
+        requestId: 'MUTED-1',
+      });
+      assert.equal(mutedRes.skipped, true, `${mutedType || 'empty'} must be skipped`);
+      assert.equal(mutedRes.filtered, true, `${mutedType || 'empty'} must be filtered`);
+    }
+    assert.equal(calls.length, 2, 'Muted types must never call Telegram API');
+    assert.equal(
+      srv.db.prepare("SELECT COUNT(*) AS c FROM telegram_notifications WHERE request_ref = 'MUTED-1'").get().c,
+      0,
+      'Muted types must never create telegram_notifications rows'
+    );
+
     // Duplicate submission with identical dedupeKey does NOT resend.
     const dupRes = await tgBoth.sendTelegramNotifications({
       dedupeKey: 'req:both-1',
-      requestType: 'service_order',
+      requestType: 'manual_order',
       requestId: 'SV1001',
     });
     assert.equal(dupRes.duplicate, true);
@@ -114,7 +141,7 @@ test('Telegram dual-admin delivery: both succeed, partial failure isolation, bot
         return { ok: true, status: 200, json: async () => ({ ok: true, result: { message_id: 202 } }) };
       },
     });
-    const resFail1 = await tgFail1.sendTelegramNotifications({ dedupeKey: 'req:fail-1', requestId: 'SV1002' });
+    const resFail1 = await tgFail1.sendTelegramNotifications({ dedupeKey: 'req:fail-1', requestType: 'manual_order', requestId: 'SV1002' });
     assert.equal(resFail1.sent, 1);
     assert.equal(resFail1.failed, 1);
     const fail1Row = srv.db.prepare("SELECT status, last_error FROM telegram_notifications WHERE dedupe_key = 'req:fail-1' AND chat_id = ?").get(ADMIN_1);
@@ -131,7 +158,7 @@ test('Telegram dual-admin delivery: both succeed, partial failure isolation, bot
         return { ok: true, status: 200, json: async () => ({ ok: true, result: { message_id: 301 } }) };
       },
     });
-    const resFail2 = await tgFail2.sendTelegramNotifications({ dedupeKey: 'req:fail-2', requestId: 'SV1003' });
+    const resFail2 = await tgFail2.sendTelegramNotifications({ dedupeKey: 'req:fail-2', requestType: 'manual_order', requestId: 'SV1003' });
     assert.equal(resFail2.sent, 1);
     assert.equal(resFail2.failed, 1);
 
@@ -150,7 +177,7 @@ test('Telegram dual-admin delivery: both succeed, partial failure isolation, bot
         return { ok: true, status: 200, json: async () => ({ ok: true, result: { message_id: 555 } }) };
       },
     });
-    const resTimeout = await tgRetry.sendTelegramNotifications({ dedupeKey: 'req:retry-1', requestId: 'SV1004' });
+    const resTimeout = await tgRetry.sendTelegramNotifications({ dedupeKey: 'req:retry-1', requestType: 'manual_order', requestId: 'SV1004' });
     assert.equal(resTimeout.sent, 0);
     assert.equal(resTimeout.failed, 2);
     const retryingRows = srv.db.prepare("SELECT * FROM telegram_notifications WHERE dedupe_key = 'req:retry-1'").all();
@@ -180,7 +207,7 @@ test('Telegram dual-admin delivery: both succeed, partial failure isolation, bot
         json: async () => ({ ok: false, description: `Unauthorized for bot ${FAKE_TOKEN}` }),
       }),
     });
-    await tgLeak.sendTelegramNotifications({ dedupeKey: 'req:leak-1', requestId: 'SV1005' });
+    await tgLeak.sendTelegramNotifications({ dedupeKey: 'req:leak-1', requestType: 'manual_order', requestId: 'SV1005' });
     const leakRow = srv.db.prepare("SELECT last_error FROM telegram_notifications WHERE dedupe_key = 'req:leak-1' LIMIT 1").get();
     assert.equal(leakRow.last_error.includes(FAKE_TOKEN), false);
     assert.ok(leakRow.last_error.includes('[REDACTED_TOKEN]'));

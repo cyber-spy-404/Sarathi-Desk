@@ -7,6 +7,20 @@ const BACKOFF_MS = [10 * 1000, 30 * 1000, 2 * 60 * 1000, 5 * 60 * 1000];
 const MAX_RETRY_AFTER_SEC = 300;
 const RETENTION_DAYS = 30;
 
+// Only deliver wallet, top-up wallet, manual orders (+ pre-login manual checks),
+// new registrations, and admin self-test alerts to Telegram. All other events stay on
+// Email / Web Push / in-app Admin Console alerts only.
+const ALLOWED_TELEGRAM_REQUEST_TYPES = new Set([
+  'user_registered',
+  'wallet_topup',
+  'wallet_approved',
+  'wallet_rejected',
+  'wallet_adjust',
+  'manual_order',
+  'quick_check',
+  'test',
+]);
+
 function isPermanentTelegramStatus(status, description = '') {
   if (status === 401 || status === 403 || status === 404) return true;
   if (status === 400) {
@@ -187,7 +201,15 @@ function createTelegramService(db, config, { fetchImpl = null } = {}) {
       };
     }
 
-    const requestType = String(requestData.requestType || 'service_order').slice(0, 40);
+    const requestType = String(requestData.requestType || '').trim().toLowerCase().slice(0, 40);
+    if (!ALLOWED_TELEGRAM_REQUEST_TYPES.has(requestType)) {
+      return {
+        skipped: true,
+        filtered: true,
+        reason: 'Notification type muted for Telegram.',
+        results: [],
+      };
+    }
     const requestRef = String(requestData.requestId || requestData.requestRef || 'REQ').slice(0, 64);
     const dedupeKey = String(requestData.dedupeKey || `${requestType}:${requestRef}`).slice(0, 140);
     const messageHtml = formatTelegramMessage(requestData);
