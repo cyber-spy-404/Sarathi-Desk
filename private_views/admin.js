@@ -1,7 +1,7 @@
 /* SarathiDesk Admin Operations Console (CSP-safe, zero innerHTML) */
 (function () {
   const { request, setCsrfToken, toast } = window.SDApi;
-  const { el, clear, formatInr, formatIst, statusBadge, renderInputChips, renderEmptyState, openModal, closeModal, enableMobileCards } = window.SDUi;
+  const { el, clear, formatInr, formatIst, statusBadge, renderInputChips, renderServiceResponseDetails, renderEmptyState, openModal, closeModal, enableMobileCards } = window.SDUi;
 
   const state = {
     user: null,
@@ -2454,22 +2454,23 @@
             class: 'kv-val mono',
             text: `${formatInr(so.price_charged_inr)} / ${so.wholesale_cost_inr !== null ? formatInr(so.wholesale_cost_inr) : '—'}${so.refunded ? ' (Refunded)' : ''}`,
           }),
-          el('span', { class: 'kv-key', text: 'Reference ID' }),
-          el('span', { class: 'kv-val mono', text: so.primeapi_ref_id || '—' }),
+          so.primeapi_ref_id && so.primeapi_ref_id !== so.order_code
+            ? el('span', { class: 'kv-key', text: 'Reference ID' })
+            : null,
+          so.primeapi_ref_id && so.primeapi_ref_id !== so.order_code
+            ? el('span', { class: 'kv-val mono', text: so.primeapi_ref_id })
+            : null,
           so.primeapi_message ? el('span', { class: 'kv-key', text: 'Message' }) : null,
           so.primeapi_message ? el('span', { class: 'kv-val', text: so.primeapi_message }) : null,
           so.request_summary ? el('span', { class: 'kv-key', text: 'Inputs' }) : null,
           so.request_summary ? el('span', { class: 'kv-val' }, renderInputChips(so.request_summary)) : null
         ),
         cleanResp && Object.keys(cleanResp).length
-          ? el(
-              'pre',
-              {
-                class: 'card-subtle mono',
-                style: 'margin:0;padding:12px;font-size:12px;overflow:auto;max-height:260px;white-space:pre-wrap;word-break:break-word;',
-                text: JSON.stringify(cleanResp, null, 2),
-              }
-            )
+          ? renderServiceResponseDetails(cleanResp, {
+              label: 'Response Details',
+              includeAdmin: true,
+              dedupeMessage: so.primeapi_message || '',
+            })
           : null,
       ],
       footerNodes: footer,

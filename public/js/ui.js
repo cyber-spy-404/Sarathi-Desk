@@ -584,6 +584,7 @@
   }
 
   const RESPONSE_KEY_LABELS = Object.freeze({
+    fulfillment_mode: 'Fulfillment Mode',
     contact_eta: 'Estimated Contact',
     requires_otp: 'OTP Verification',
     option: 'Selected Option',
@@ -599,6 +600,7 @@
     service_charge_inr: 'Service Charge',
     total_amount_inr: 'Total Amount',
   });
+  const ADMIN_VISIBLE_META_KEYS = new Set(['fulfillment_mode']);
   const HIDDEN_RESPONSE_KEYS = new Set([
     'fulfillment_mode',
     'request_type',
@@ -685,7 +687,9 @@
    */
   function renderServiceResponseDetails(responseData, opts = {}) {
     if (!responseData || typeof responseData !== 'object') return null;
+    const includeAdmin = Boolean(opts.includeAdmin);
     const hideMessage = Boolean(opts.hideMessage);
+    const dedupeMessage = String(opts.dedupeMessage || '').trim();
     const label = opts.label || 'Request Details';
     const rows = [];
     let hasMasked = false;
@@ -694,9 +698,11 @@
       if (!obj || typeof obj !== 'object' || depth > 3) return;
       for (const [k, v] of Object.entries(obj)) {
         const lower = String(k).toLowerCase();
-        if (HIDDEN_RESPONSE_KEYS.has(lower) || HIDDEN_RESPONSE_KEY_RE.test(lower)) continue;
+        const isAdminAllowed = includeAdmin && ADMIN_VISIBLE_META_KEYS.has(lower);
+        if (!isAdminAllowed && (HIDDEN_RESPONSE_KEYS.has(lower) || HIDDEN_RESPONSE_KEY_RE.test(lower))) continue;
         if (hideMessage && lower === 'message' && depth === 0) continue;
         if (v === null || v === undefined || v === '') continue;
+        if (dedupeMessage && lower === 'message' && depth === 0 && String(v).trim() === dedupeMessage) continue;
         const fieldLabel = prefix ? `${prefix} · ${formatResponseLabel(k)}` : formatResponseLabel(k);
         if (typeof v === 'boolean') {
           if (!v && (lower === 'has_photo' || lower === 'has_rc' || lower === 'terms_accepted')) continue;
@@ -725,8 +731,17 @@
         }
         const rawStr = String(v).trim();
         if (!rawStr) continue;
+        if (lower === 'fulfillment_mode') {
+          rows.push({ key: fieldLabel, value: rawStr.toLowerCase() === 'manual' ? 'Manual' : rawStr.toUpperCase(), mono: false });
+          continue;
+        }
         if (ISO_TS_RE.test(rawStr)) {
           rows.push({ key: fieldLabel, value: formatIst(rawStr), mono: true });
+          continue;
+        }
+        if (includeAdmin) {
+          const isMono = lower.includes('mobile') || lower.includes('phone') || lower.includes('aadhaar') || lower.includes('pan') || lower.includes('vehicle_number') || lower.includes('rc_number') || lower.includes('dl_number') || lower.includes('code') || lower.includes('id') || lower === 'ifsc' || lower === 'gstin';
+          rows.push({ key: fieldLabel, value: rawStr, mono: isMono });
           continue;
         }
         const masked = maskClientValue(lower, rawStr);
@@ -752,7 +767,7 @@
         'div',
         { class: 'svc-response-head' },
         el('span', { class: 'field-label', text: label }),
-        hasMasked
+        !includeAdmin && hasMasked
           ? el(
               'span',
               { class: 'svc-privacy-pill', title: 'Sensitive details are masked for your privacy.' },
