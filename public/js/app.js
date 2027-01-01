@@ -406,7 +406,7 @@
         if (o.has_file && !isChallanUnpaid && (!isChallan || o.file_mime === 'application/pdf')) {
           sideActions.appendChild(
             el('a', {
-              class: 'btn btn-download-success btn-sm',
+              class: 'btn btn-primary btn-sm',
               href: `/api/services/orders/${o.id}/file?download=1`,
               download: `${o.order_code}${o.file_mime === 'application/pdf' ? '.pdf' : ''}`,
               text: o.file_mime === 'application/pdf' ? 'Download PDF' : 'Download',
@@ -1381,7 +1381,7 @@
         if (o.has_file && !isChallanUnpaid && (!isChallan || o.file_mime === 'application/pdf')) {
           svcActions.appendChild(
             el('a', {
-              class: 'btn btn-download-success btn-sm',
+              class: 'btn btn-primary btn-sm',
               href: `/api/services/orders/${o.id}/file?download=1`,
               download: `${o.order_code}${o.file_mime === 'application/pdf' ? '.pdf' : ''}`,
               text: o.file_mime === 'application/pdf' ? 'Download PDF' : 'Download',
