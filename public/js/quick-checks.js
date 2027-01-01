@@ -7,6 +7,7 @@
   const MAX_RC_BYTES = 4 * 1024 * 1024;
   const ALLOWED_MIMES = new Set(['image/jpeg', 'image/png', 'application/pdf']);
 
+  let activeKind = null;
   let rcDataUri = null;
   let rcFileMeta = null;
 
@@ -40,8 +41,10 @@
     node.hidden = false;
   }
 
-  function switchTab(kind) {
-    const isChallan = kind === 'challan';
+  function setActiveService(kind, { focusInput = false, returnFocusTo = null } = {}) {
+    activeKind = kind === 'challan' || kind === 'insurance' ? kind : null;
+    const isChallan = activeKind === 'challan';
+    const isInsurance = activeKind === 'insurance';
     const tabC = $('qcTabChallan');
     const tabI = $('qcTabInsurance');
     const panelC = $('qcPanelChallan');
@@ -49,11 +52,21 @@
     if (!tabC || !tabI || !panelC || !panelI) return;
 
     tabC.classList.toggle('is-active', isChallan);
-    tabC.setAttribute('aria-selected', isChallan ? 'true' : 'false');
-    tabI.classList.toggle('is-active', !isChallan);
-    tabI.setAttribute('aria-selected', !isChallan ? 'true' : 'false');
+    tabC.setAttribute('aria-expanded', isChallan ? 'true' : 'false');
+    tabI.classList.toggle('is-active', isInsurance);
+    tabI.setAttribute('aria-expanded', isInsurance ? 'true' : 'false');
     panelC.hidden = !isChallan;
-    panelI.hidden = isChallan;
+    panelI.hidden = !isInsurance;
+
+    if (focusInput && activeKind) {
+      const targetPanel = isChallan ? panelC : panelI;
+      const firstInput = isChallan ? $('qcChallanVehicle') : $('qcInsVehicle');
+      if (firstInput) firstInput.focus({ preventScroll: true });
+      targetPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } else if (returnFocusTo) {
+      const backBtn = returnFocusTo === 'insurance' ? tabI : tabC;
+      backBtn.focus({ preventScroll: true });
+    }
   }
 
   async function readFileAsDataUri(file) {
@@ -231,7 +244,7 @@
       el('span', { class: 'kv-key', text: 'Reference Code' }),
       el('span', { class: 'kv-val mono tabular', text: reqData.request_code }),
       el('span', { class: 'kv-key', text: 'Check Type' }),
-      el('span', { class: 'kv-val', text: isChallan ? 'Challan Check' : 'Insurance Check' }),
+      el('span', { class: 'kv-val', text: isChallan ? 'Check Challan' : 'Insurance' }),
       el('span', { class: 'kv-key', text: 'Vehicle Number' }),
       el('span', { class: 'kv-val mono', text: reqData.vehicle_number }),
       el('span', { class: 'kv-key', text: isChallan ? 'WhatsApp' : 'Mobile / WhatsApp' }),
@@ -327,6 +340,7 @@
         rcFileMeta = null;
         renderFilePreview();
       }
+      setActiveService(null);
       showWhatsAppConfirmModal(json.data.request);
     } catch {
       showBanner(bannerId, 'Network error. Please check your connection and try again.');
@@ -340,8 +354,18 @@
     const section = $('quickCheckSection');
     if (!section) return;
 
-    $('qcTabChallan')?.addEventListener('click', () => switchTab('challan'));
-    $('qcTabInsurance')?.addEventListener('click', () => switchTab('insurance'));
+    $('qcTabChallan')?.addEventListener('click', () =>
+      setActiveService(activeKind === 'challan' ? null : 'challan', { focusInput: activeKind !== 'challan' })
+    );
+    $('qcTabInsurance')?.addEventListener('click', () =>
+      setActiveService(activeKind === 'insurance' ? null : 'insurance', { focusInput: activeKind !== 'insurance' })
+    );
+    document.querySelectorAll('[data-qc-close]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const who = btn.getAttribute('data-qc-close');
+        setActiveService(null, { returnFocusTo: who });
+      });
+    });
 
     for (const id of ['qcChallanVehicle', 'qcInsVehicle']) {
       const input = $(id);
