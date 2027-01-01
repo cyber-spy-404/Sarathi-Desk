@@ -6115,32 +6115,6 @@ a.feat-card {
   max-width: 58ch;
 }
 
-.qc-kicker-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.qc-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px 10px;
-  border-radius: var(--r-pill);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  background: var(--bg-subtle);
-  color: var(--text-secondary);
-  border: 1px solid var(--border);
-}
-
-.qc-pill.is-wa {
-  background: var(--tile-mint-bg);
-  color: var(--tile-mint-icon);
-  border-color: transparent;
-}
-
 .qc-title {
   margin: 0;
   font-size: clamp(19px, 2.4vw, 22px);
