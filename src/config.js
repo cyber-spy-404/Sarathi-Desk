@@ -87,6 +87,24 @@ function createConfig(overrides = {}) {
     }
   }
 
+  const codenaxusApiKey = (env.CODENAXUS_API_KEY || '').trim();
+  const codenaxusRequestedMode = (env.CODENAXUS_MODE || (codenaxusApiKey ? 'live' : 'mock')).trim().toLowerCase();
+  const codenaxusMode = codenaxusRequestedMode === 'live' && codenaxusApiKey ? 'live' : 'mock';
+  const codenaxusLiveMisconfigured = codenaxusRequestedMode === 'live' && !codenaxusApiKey;
+  const codenaxusBaseUrl = (env.CODENAXUS_BASE_URL || 'https://codenaxus.xyz').replace(/\/+$/, '');
+  if (codenaxusMode === 'live' && isProd) {
+    let parsedCnxUrl;
+    try {
+      parsedCnxUrl = new URL(codenaxusBaseUrl);
+    } catch {
+      throw new Error('CODENAXUS_BASE_URL must be a valid URL.');
+    }
+    const isLoopback = ['127.0.0.1', 'localhost', '::1'].includes(parsedCnxUrl.hostname);
+    if (parsedCnxUrl.protocol !== 'https:' && !isLoopback) {
+      throw new Error('CODENAXUS_BASE_URL must use HTTPS in production.');
+    }
+  }
+
   const port = parseIntOrDefault(env.PORT, 3000, 1);
   const baseUrl = (env.APP_BASE_URL || `http://localhost:${port}`).replace(/\/+$/, '');
 
@@ -258,6 +276,13 @@ function createConfig(overrides = {}) {
       adminChatIdsRaw: (env.TELEGRAM_ADMIN_CHAT_IDS || '').trim(),
       timeoutMs: parseIntOrDefault(env.TELEGRAM_TIMEOUT_MS, 8000, 1500),
       maxRetries: parseIntOrDefault(env.TELEGRAM_MAX_RETRIES, 4, 1),
+    }),
+    codenaxus: Object.freeze({
+      mode: codenaxusMode,
+      liveMisconfigured: codenaxusLiveMisconfigured,
+      baseUrl: codenaxusBaseUrl,
+      apiKey: codenaxusApiKey,
+      timeoutMs: parseIntOrDefault(env.CODENAXUS_TIMEOUT_MS, 25000, 500),
     }),
     adminName: (env.ADMIN_NAME || 'Site Admin').trim(),
     adminEmail: (env.ADMIN_EMAIL || 'admin@example.local').trim().toLowerCase(),

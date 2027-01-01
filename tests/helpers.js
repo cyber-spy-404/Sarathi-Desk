@@ -47,6 +47,8 @@ async function createTestServer(configOverrides = {}) {
     DB_PATH: path.join(tmpDir, 'test.db'),
     PRIMEAPI_MODE: 'mock',
     PRIMEAPI_API_KEY: '',
+    CODENAXUS_MODE: 'mock',
+    CODENAXUS_API_KEY: '',
     SMTP_HOST: '',
     SMTP_PORT: '587',
     SMTP_SECURE: '0',

@@ -125,7 +125,7 @@ test('All documented per-service enum options match prime-api-api-docs.html exac
   }
 });
 
-test('All 80 executable PrimeAPI catalog endpoints send exact method/path/params & handle charged=0 auto-refund, DOB/ID normalization, and validation', async () => {
+test('All 79 executable PrimeAPI catalog endpoints send exact method/path/params & handle charged=0 auto-refund, DOB/ID normalization, and validation', async () => {
   const validPdfB64 = Buffer.from('%PDF-1.4\n1 0 obj <<>> endobj\ntrailer <<>>\n%%EOF').toString('base64');
   const validJpegBuf = makeFakeValidJpegBuffer(2400);
   const validJpegUri = `data:image/jpeg;base64,${validJpegBuf.toString('base64')}`;
@@ -214,8 +214,8 @@ test('All 80 executable PrimeAPI catalog endpoints send exact method/path/params
       body: { type: 'credit', amount: 50000, note: 'All-endpoints test fund' },
     });
 
-    const apiServices = SERVICES.filter((s) => !s.customFlow);
-    assert.equal(apiServices.length, 80);
+    const apiServices = SERVICES.filter((s) => !s.customFlow && s.provider !== 'codenaxus');
+    assert.equal(apiServices.length, 79);
 
     for (const svc of apiServices) {
       const params = {};

@@ -211,6 +211,11 @@ const CUSTOMER_HIDDEN_RESPONSE_KEYS = new Set([
   'api_key',
   'apikey',
   'csrf_token',
+  'old_balance',
+  'new_balance',
+  'fee',
+  'digital_print_application_no',
+  'digital_print_reference_id',
 ]);
 const CUSTOMER_HIDDEN_KEY_RE = /^(?:upstream|primeapi|internal)_|_path$/i;
 const CUSTOMER_MASK_MOBILE_KEYS = new Set(['mobile_number', 'mobile', 'phone', 'phonenumber', 'alt_mobile', 'contact_number']);
@@ -591,7 +596,7 @@ function validateServiceParams(service, rawBody) {
   };
 }
 
-function createCatalogService(db, config, primeApi, mailer = null, webPush = null, telegram = null) {
+function createCatalogService(db, config, primeApi, mailer = null, webPush = null, telegram = null, codeNaxus = null) {
   const filesDir = path.join(config.dataDir, 'service_files');
   fs.mkdirSync(filesDir, { recursive: true });
 
@@ -1309,8 +1314,14 @@ function createCatalogService(db, config, primeApi, mailer = null, webPush = nul
       };
     }
 
-    // 2. Execute strictly allowlisted PrimeAPI request server-side.
-    const apiRes = await primeApi.executeCatalogService(service, upstreamParams);
+    // 2. Execute strictly allowlisted upstream provider request server-side.
+    const isCodeNaxus = service.provider === 'codenaxus';
+    const apiRes = isCodeNaxus
+      ? codeNaxus
+        ? await codeNaxus.executeCatalogService(service, upstreamParams)
+        : { ok: false, httpStatus: 503, code: 503, message: 'Service provider is not configured.' }
+      : await primeApi.executeCatalogService(service, upstreamParams);
+    const activeProviderMode = isCodeNaxus ? (codeNaxus ? codeNaxus.mode : 'mock') : primeApi.mode;
     const doneAt = new Date().toISOString();
 
     if (apiRes.ok) {
@@ -1373,7 +1384,7 @@ function createCatalogService(db, config, primeApi, mailer = null, webPush = nul
         entityType: 'service_order',
         entityId: orderCode,
         ip,
-        metadata: { slug: service.slug, priceInr: effectivePrice, status: nextStatus, mode: primeApi.mode },
+        metadata: { slug: service.slug, priceInr: effectivePrice, status: nextStatus, mode: activeProviderMode, provider: service.provider || 'primeapi' },
       });
 
       logServiceAudit(db, {

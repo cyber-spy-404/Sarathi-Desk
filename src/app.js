@@ -4,6 +4,7 @@ const path = require('node:path');
 const express = require('express');
 const helmet = require('helmet');
 const { createPrimeApiClient } = require('./primeapi');
+const { createCodeNaxusClient } = require('./codenaxus');
 const { createPayflowClient } = require('./payflow');
 const { createAuthMiddleware } = require('./middleware/auth');
 const { createAntiTamperMiddleware, rejectPrototypePollution } = require('./middleware/security');
@@ -74,6 +75,7 @@ function createApp(config, db) {
   app.use(compressResponse());
 
   const primeApi = createPrimeApiClient(config, db);
+  const codeNaxus = createCodeNaxusClient(config);
   const payflow = createPayflowClient(config);
   const auth = createAuthMiddleware(db, config);
   const qrLogin = createQrLoginService(db, config);
@@ -84,7 +86,7 @@ function createApp(config, db) {
   const telegram = createTelegramService(db, config);
   const walletService = createWalletService(db, config, payflow, mailer, webPush, telegram);
   const orderService = createOrderService(db, config, primeApi, walletService, payflow, mailer, webPush, telegram);
-  const catalogService = createCatalogService(db, config, primeApi, mailer, webPush, telegram);
+  const catalogService = createCatalogService(db, config, primeApi, mailer, webPush, telegram, codeNaxus);
   const catalogSync = createCatalogSyncService(db, config, primeApi, mailer, webPush, telegram);
 
   // Mount signed PayFlow webhook endpoint BEFORE express.json() so HMAC-SHA256 verifies raw bytes.
@@ -280,7 +282,7 @@ function createApp(config, db) {
     return res.status(500).json({ status: false, code: 500, error: 'Internal server error.' });
   });
 
-  return { app, primeApi, auth, qrLogin, walletService, orderService, catalogService, catalogSync, mailer, mailQueue, webPush, telegram };
+  return { app, primeApi, codeNaxus, auth, qrLogin, walletService, orderService, catalogService, catalogSync, mailer, mailQueue, webPush, telegram };
 }
 
 module.exports = { createApp };

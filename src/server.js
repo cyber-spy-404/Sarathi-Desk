@@ -28,7 +28,7 @@ async function main() {
     }
   }
 
-  const { app, primeApi, auth, qrLogin, orderService, catalogSync, mailer, mailQueue, telegram } = createApp(config, db);
+  const { app, primeApi, codeNaxus, auth, qrLogin, orderService, catalogSync, mailer, mailQueue, telegram } = createApp(config, db);
   if (postgresSync.enabled) {
     app.locals.flushDurableState = () => {
       postgresSync.flushNow().catch((err) => {
@@ -42,6 +42,7 @@ async function main() {
     console.log(`\nSarathiDesk LL Exam Portal running at ${config.baseUrl}`);
     console.log(`Admin Console: ${config.baseUrl}/admin`);
     console.log(`PrimeAPI Mode: ${primeApi.mode.toUpperCase()}${config.primeapiLiveMisconfigured ? ' (WARNING: PRIMEAPI_MODE=live but PRIMEAPI_API_KEY is empty; fell back to mock!)' : ''}`);
+    console.log(`CodeNaxus Mode (Voter Link): ${codeNaxus.mode.toUpperCase()}${config.codenaxus.liveMisconfigured ? ' (WARNING: CODENAXUS_MODE=live but CODENAXUS_API_KEY is empty; fell back to mock!)' : ''}`);
     console.log(`Payment Gateway: ${config.paymentGateway.toUpperCase()}${config.payflowMisconfigured ? ' (WARNING: PAYMENT_GATEWAY=payflow incomplete; fell back to builtin in dev!)' : ''}`);
     console.log(`Persistent DB: ${pgStatus}`);
     const mailInfo = mailer.provider === 'resend'

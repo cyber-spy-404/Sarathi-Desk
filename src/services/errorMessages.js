@@ -1,6 +1,6 @@
 'use strict';
 
-const TECHNICAL_JARGON_RE = /primeapi|api\s*key|low wallet balance|not whitelisted|upstream|billing error|redirect|sandbox/i;
+const TECHNICAL_JARGON_RE = /primeapi|codenaxus|digital[ _]?print|api\s*key|low wallet balance|not whitelisted|upstream|billing error|redirect|sandbox/i;
 
 function sanitizeDetail(rawMessage) {
   if (!rawMessage || typeof rawMessage !== 'string') return '';

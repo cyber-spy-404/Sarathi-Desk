@@ -239,6 +239,7 @@ function defaultRetailPrice(slug, wholesale) {
   if (slug === 'll-exam-pass') return 100;
   if (slug === 'll-exam-pass-password-reset') return 20;
   if (slug === 'vehicle-puc-request') return 120;
+  if (slug === 'voter-mobile-link-instant-2') return 25;
   const w = Number(wholesale || 0);
   if (w <= 0) return 0;
   if (w < 3) return Math.ceil(w * 3);
@@ -428,8 +429,8 @@ const RAW_SERVICES = [
   ['Vehicle', 'rc-pdf-pro-brandapi', 'Vehicle RC PDF S3 (Pro)', 'GET', 10, 'pdf', ['vehicle_number:string*', 'type:string'], 'Vehicle RC PDF with card type (chip or nonchip).'],
   ['Vehicle', 'rc-father-name-s7', 'Vehicle RC To Father Name', 'GET', 4, 'json', ['rc_number:string*'], 'Verify vehicle RC and retrieve father name.'],
 
-  // Voter ID (8)
-  ['Voter ID', 'voter-mobile-link-instant-2', 'Voter Card Mobile Link', 'GET', 11, 'json', ['epic:string*', 'mobile:string*'], 'Link 10-digit mobile number to voter EPIC instantly.'],
+  // Voter ID (8) — Voter Card Mobile Link routed via CodeNaxus (removed from PrimeAPI).
+  ['Voter ID', 'voter-mobile-link-instant-2', 'Voter Card Mobile Link', 'GET', 10, 'json', ['epic:string*', 'mobile:string*'], 'Link 10-digit mobile number to voter EPIC instantly.'],
   ['Voter ID', 'voter-pdf', 'Voter Card PDF S1 - Request', 'POST', 25, 'async', ['epic:string*', 'state:string*', 'client_ref:string'], 'Submit Voter PDF order (team prepares PDF; kept 48h).', 'Step 1 of 3 — returns order_id (PENDING).'],
   ['Voter ID', 'voter-pdf-status', 'Voter Card PDF S1 - Status', 'GET', 0, 'async', ['order_id:string*', 'with_pdf:string'], 'Check Voter PDF order status (with_pdf=1 includes PDF).', 'Step 2 of 3 — free follow-up.'],
   ['Voter ID', 'voter-pdf-download', 'Voter Card PDF S1 - Download', 'GET', 0, 'pdf', ['order_id:string*'], 'Download completed Voter PDF (available 48h, free).', 'Step 3 of 3 — free follow-up.'],
@@ -463,6 +464,7 @@ const SERVICES = Object.freeze(
       enabledByDefault: true,
       featured: FEATURED_SLUGS.has(slug),
       customFlow: customFlow || undefined,
+      provider: slug === 'voter-mobile-link-instant-2' ? 'codenaxus' : undefined,
       notes: notes || undefined,
     });
   })

@@ -229,9 +229,11 @@ function createCatalogSyncService(db, config, primeApi, mailer = null, webPush =
       for (const def of SERVICES) {
         const existing = existingMap.get(def.slug) || null;
         const isLocalCallback = def.customFlow === 'manual_callback';
-        const item = isLocalCallback ? null : upstreamMap.get(def.slug.toLowerCase()) || null;
-        const upstreamAvailable = isLocalCallback ? true : parseUpstreamAvailable(item);
-        const parsedPrice = isLocalCallback ? null : parseUpstreamPrice(item);
+        const isExternalProvider = Boolean(def.provider && def.provider !== 'primeapi');
+        const skipPrimeSync = isLocalCallback || isExternalProvider;
+        const item = skipPrimeSync ? null : upstreamMap.get(def.slug.toLowerCase()) || null;
+        const upstreamAvailable = skipPrimeSync ? true : parseUpstreamAvailable(item);
+        const parsedPrice = skipPrimeSync ? null : parseUpstreamPrice(item);
 
         const prevUpstreamAvailable = existing ? Boolean(existing.upstream_available) : true;
         const prevUpstreamPrice =
@@ -244,7 +246,7 @@ function createCatalogSyncService(db, config, primeApi, mailer = null, webPush =
 
         // When the API provider temporarily pauses a service, auto-switch it to Manual Desk
         // so customer orders keep flowing without downtime and notify the admin.
-        if (!isLocalCallback && prevUpstreamAvailable && !upstreamAvailable && prevFulfillmentMode === 'api') {
+        if (!skipPrimeSync && prevUpstreamAvailable && !upstreamAvailable && prevFulfillmentMode === 'api') {
           fulfillmentMode = 'manual';
           changes.push({
             slug: def.slug,

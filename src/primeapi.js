@@ -592,6 +592,14 @@ function createPrimeApiClient(config, db) {
     if (!service || !service.slug) {
       return { ok: false, httpStatus: 400, code: 400, message: 'Invalid service definition.' };
     }
+    if (service.provider === 'codenaxus' || service.slug === 'voter-mobile-link-instant-2') {
+      return {
+        ok: false,
+        httpStatus: 400,
+        code: 400,
+        message: 'This service is no longer routed through PrimeAPI.',
+      };
+    }
 
     if (!isMock) {
       let endpoint = service.slug;
