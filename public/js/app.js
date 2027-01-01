@@ -11,6 +11,7 @@
     classifyRemark,
     renderRemarkBox,
     renderEmptyState,
+    renderInputChips,
     renderSkeletonRows,
     openModal,
     closeModal,
@@ -1341,9 +1342,7 @@
                 'div',
                 { class: 'cell-stack' },
                 el('span', { style: 'font-weight:600;', text: o.service_name || 'Service Order' }),
-                o.request_summary
-                  ? el('span', { class: 'cell-sub', text: String(o.request_summary).slice(0, 120) })
-                  : null
+                o.request_summary ? renderInputChips(o.request_summary) : null
               )
             ),
             el('td', {}, el('span', { class: 'mono', style: 'font-weight:600;', text: amtText })),
