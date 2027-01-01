@@ -583,6 +583,188 @@
     );
   }
 
+  const RESPONSE_KEY_LABELS = Object.freeze({
+    contact_eta: 'Estimated Contact',
+    requires_otp: 'OTP Verification',
+    option: 'Selected Option',
+    pan_masked: 'PAN',
+    aadhaar_masked: 'Aadhaar',
+    has_rc: 'RC Document',
+    has_photo: 'Vehicle Photo',
+    terms_accepted: 'Terms',
+    submitted_at: 'Submitted (IST)',
+    paid: 'Payment',
+    challan_stage: 'Stage',
+    challan_amount_inr: 'Challan Amount',
+    service_charge_inr: 'Service Charge',
+    total_amount_inr: 'Total Amount',
+  });
+  const HIDDEN_RESPONSE_KEYS = new Set([
+    'fulfillment_mode',
+    'request_type',
+    'preview_file_path',
+    'file_path',
+    'local_path',
+    'disk_path',
+    'screenshot_path',
+    'wholesale_cost_inr',
+    'wholesale',
+    'upstream_price_inr',
+    'upstream_available',
+    'upstream_status',
+    'upstream',
+    'provider',
+    'vendor',
+    'source_api',
+    'primeapi_order_id',
+    'primeapi_ref_id',
+    'primeapi_served_by',
+    'primeapi_last_error',
+    'internal_note',
+    'debug',
+    'raw',
+    'raw_response',
+    'stack',
+    'trace',
+    'error_stack',
+    'token',
+    'secret',
+    'password',
+    'll_password',
+    'api_key',
+    'apikey',
+    'csrf_token',
+    'pdf_url',
+    'udyam_certificate_url',
+    'download_url',
+    'preview_url',
+  ]);
+  const HIDDEN_RESPONSE_KEY_RE = /^(?:upstream|primeapi|internal)_|_path$/i;
+  const MASK_MOBILE_KEYS = new Set(['mobile_number', 'mobile', 'phone', 'phonenumber', 'alt_mobile', 'contact_number']);
+  const MASK_AADHAAR_KEYS = new Set(['aadhaar_number', 'aadhaar_no', 'aadhar_no', 'uid', 'uidno']);
+  const MASK_PAN_KEYS = new Set(['pan_number', 'pan_no', 'pan']);
+  const MASK_EMAIL_KEYS = new Set(['email', 'user_email', 'contact_email']);
+  const ISO_TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
+
+  function maskClientValue(lowerKey, rawVal) {
+    const str = String(rawVal || '').trim();
+    if (!str) return { value: '', masked: false };
+    if (MASK_MOBILE_KEYS.has(lowerKey)) {
+      if (/[•*X]/i.test(str)) return { value: str, masked: true };
+      const digits = str.replace(/\D/g, '');
+      return { value: digits.length < 6 ? '••••••' : `${'•'.repeat(Math.max(4, digits.length - 4))}${digits.slice(-4)}`, masked: true };
+    }
+    if (MASK_AADHAAR_KEYS.has(lowerKey)) {
+      if (/[•*X]/i.test(str)) return { value: str, masked: true };
+      const digits = str.replace(/\D/g, '');
+      return { value: digits.length === 12 ? `••••••••${digits.slice(-4)}` : '••••••••••••', masked: true };
+    }
+    if (MASK_PAN_KEYS.has(lowerKey)) {
+      if (/[•*]/i.test(str)) return { value: str, masked: true };
+      const up = str.toUpperCase();
+      return { value: up.length === 10 ? `${up.slice(0, 2)}•••••${up.slice(-3)}` : '••••••••••', masked: true };
+    }
+    if (MASK_EMAIL_KEYS.has(lowerKey)) {
+      if (str.includes('•') || !str.includes('@')) return { value: str, masked: str.includes('•') };
+      const at = str.indexOf('@');
+      const local = str.slice(0, at);
+      return { value: `${local.slice(0, local.length > 2 ? 2 : 1)}••••${str.slice(at)}`, masked: true };
+    }
+    return { value: str, masked: str.includes('•') && (lowerKey.endsWith('_masked')) };
+  }
+
+  function formatResponseLabel(rawKey) {
+    const lower = String(rawKey || '').trim().toLowerCase();
+    return RESPONSE_KEY_LABELS[lower] || formatInputKey(rawKey);
+  }
+
+  /**
+   * Renders customer-safe structured Request Details instead of raw JSON dumps.
+   * Strips internal operational keys, omits nulls/duplicates, formats timestamps in IST,
+   * and masks sensitive PII fields (zero innerHTML).
+   */
+  function renderServiceResponseDetails(responseData, opts = {}) {
+    if (!responseData || typeof responseData !== 'object') return null;
+    const hideMessage = Boolean(opts.hideMessage);
+    const label = opts.label || 'Request Details';
+    const rows = [];
+    let hasMasked = false;
+
+    const visit = (obj, prefix = '', depth = 0) => {
+      if (!obj || typeof obj !== 'object' || depth > 3) return;
+      for (const [k, v] of Object.entries(obj)) {
+        const lower = String(k).toLowerCase();
+        if (HIDDEN_RESPONSE_KEYS.has(lower) || HIDDEN_RESPONSE_KEY_RE.test(lower)) continue;
+        if (hideMessage && lower === 'message' && depth === 0) continue;
+        if (v === null || v === undefined || v === '') continue;
+        const fieldLabel = prefix ? `${prefix} · ${formatResponseLabel(k)}` : formatResponseLabel(k);
+        if (typeof v === 'boolean') {
+          if (!v && (lower === 'has_photo' || lower === 'has_rc' || lower === 'terms_accepted')) continue;
+          let boolText = v ? 'Yes' : 'No';
+          if (lower === 'requires_otp') boolText = v ? 'Required' : 'Not required';
+          else if (lower === 'has_rc' || lower === 'has_photo') boolText = 'Uploaded';
+          else if (lower === 'terms_accepted') boolText = 'Accepted';
+          else if (lower === 'paid') boolText = v ? 'Paid' : 'Pending';
+          rows.push({ key: fieldLabel, value: boolText, mono: false });
+          continue;
+        }
+        if (Array.isArray(v)) {
+          const cleanItems = v.filter((it) => it !== null && it !== undefined && it !== '' && typeof it !== 'object');
+          if (cleanItems.length) {
+            rows.push({ key: fieldLabel, value: cleanItems.map(String).join(', '), mono: false });
+          }
+          continue;
+        }
+        if (typeof v === 'object') {
+          visit(v, fieldLabel, depth + 1);
+          continue;
+        }
+        if (typeof v === 'number') {
+          rows.push({ key: fieldLabel, value: lower.endsWith('_inr') ? formatInr(v) : String(v), mono: true });
+          continue;
+        }
+        const rawStr = String(v).trim();
+        if (!rawStr) continue;
+        if (ISO_TS_RE.test(rawStr)) {
+          rows.push({ key: fieldLabel, value: formatIst(rawStr), mono: true });
+          continue;
+        }
+        const masked = maskClientValue(lower, rawStr);
+        if (masked.masked) hasMasked = true;
+        const isMono = masked.masked || lower.includes('vehicle_number') || lower.includes('rc_number') || lower.includes('dl_number') || lower.includes('code') || lower.includes('id') || lower === 'ifsc' || lower === 'gstin';
+        rows.push({ key: fieldLabel, value: masked.value, mono: isMono });
+      }
+    };
+    visit(responseData);
+
+    if (!rows.length) return null;
+
+    const kv = el('div', { class: 'svc-result-kv' });
+    for (const r of rows) {
+      kv.appendChild(el('span', { class: 'kv-key', text: r.key }));
+      kv.appendChild(el('span', { class: r.mono ? 'kv-val mono tabular' : 'kv-val tabular', text: r.value }));
+    }
+
+    return el(
+      'div',
+      { class: 'stack', style: 'gap:6px;' },
+      el(
+        'div',
+        { class: 'svc-response-head' },
+        el('span', { class: 'field-label', text: label }),
+        hasMasked
+          ? el(
+              'span',
+              { class: 'svc-privacy-pill', title: 'Sensitive details are masked for your privacy.' },
+              svgIcon(['M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z', 'M9.5 12l1.8 1.8 3.5-3.8'], 12),
+              el('span', { text: 'Privacy Protected' })
+            )
+          : null
+      ),
+      kv
+    );
+  }
+
   window.SDUi = {
     el,
     clear,
@@ -591,6 +773,7 @@
     statusBadge,
     renderLiveProgress,
     renderInputChips,
+    renderServiceResponseDetails,
     classifyRemark,
     renderRemarkBox,
     svgIcon,

@@ -156,6 +156,108 @@ function maskAadhaar(aadhaar) {
   return `••••••••${s.slice(-4)}`;
 }
 
+/** @param {string} mobile */
+function maskMobile(mobile) {
+  const raw = String(mobile || '').trim();
+  if (!raw || /[•*X]/i.test(raw)) return raw;
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length < 6) return '••••••';
+  return `${'•'.repeat(Math.max(4, digits.length - 4))}${digits.slice(-4)}`;
+}
+
+/** @param {string} email */
+function maskEmail(email) {
+  const raw = String(email || '').trim();
+  if (!raw || raw.includes('•') || !raw.includes('@')) return raw;
+  const at = raw.indexOf('@');
+  const local = raw.slice(0, at);
+  const domain = raw.slice(at);
+  const prefix = local.length > 2 ? local.slice(0, 2) : local.slice(0, 1);
+  return `${prefix}••••${domain}`;
+}
+
+const CUSTOMER_HIDDEN_RESPONSE_KEYS = new Set([
+  'fulfillment_mode',
+  'request_type',
+  'preview_file_path',
+  'file_path',
+  'local_path',
+  'disk_path',
+  'screenshot_path',
+  'wholesale_cost_inr',
+  'wholesale',
+  'upstream_price_inr',
+  'upstream_available',
+  'upstream_status',
+  'upstream',
+  'provider',
+  'vendor',
+  'source_api',
+  'primeapi_order_id',
+  'primeapi_ref_id',
+  'primeapi_served_by',
+  'primeapi_last_error',
+  'internal_note',
+  'debug',
+  'raw',
+  'raw_response',
+  'stack',
+  'trace',
+  'error_stack',
+  'token',
+  'secret',
+  'password',
+  'll_password',
+  'api_key',
+  'apikey',
+  'csrf_token',
+]);
+const CUSTOMER_HIDDEN_KEY_RE = /^(?:upstream|primeapi|internal)_|_path$/i;
+const CUSTOMER_MASK_MOBILE_KEYS = new Set(['mobile_number', 'mobile', 'phone', 'phonenumber', 'alt_mobile', 'contact_number']);
+const CUSTOMER_MASK_AADHAAR_KEYS = new Set(['aadhaar_number', 'aadhaar_no', 'aadhar_no', 'uid', 'uidno']);
+const CUSTOMER_MASK_PAN_KEYS = new Set(['pan_number', 'pan_no', 'pan']);
+const CUSTOMER_MASK_EMAIL_KEYS = new Set(['email', 'user_email', 'contact_email']);
+
+/**
+ * Strips internal routing/operational/debug keys and masks unmasked PII from
+ * customer-facing service_order.response_data payloads. Admins receive full data.
+ */
+function sanitizeCustomerResponseData(raw, depth = 0) {
+  if (raw === null || raw === undefined || depth > 5) return null;
+  if (Array.isArray(raw)) {
+    return raw.map((item) => (item && typeof item === 'object' ? sanitizeCustomerResponseData(item, depth + 1) : item));
+  }
+  if (typeof raw !== 'object') return raw;
+  const out = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const lower = String(k).toLowerCase();
+    if (CUSTOMER_HIDDEN_RESPONSE_KEYS.has(lower) || CUSTOMER_HIDDEN_KEY_RE.test(lower)) continue;
+    if (v === undefined) continue;
+    if (typeof v === 'string' && CUSTOMER_MASK_MOBILE_KEYS.has(lower)) {
+      out[k] = maskMobile(v);
+      continue;
+    }
+    if (typeof v === 'string' && CUSTOMER_MASK_AADHAAR_KEYS.has(lower)) {
+      out[k] = /[•*X]/i.test(v) ? v : maskAadhaar(v);
+      continue;
+    }
+    if (typeof v === 'string' && CUSTOMER_MASK_PAN_KEYS.has(lower)) {
+      out[k] = /[•*]/i.test(v) ? v : maskPan(v);
+      continue;
+    }
+    if (typeof v === 'string' && CUSTOMER_MASK_EMAIL_KEYS.has(lower)) {
+      out[k] = maskEmail(v);
+      continue;
+    }
+    if (v && typeof v === 'object') {
+      out[k] = sanitizeCustomerResponseData(v, depth + 1);
+      continue;
+    }
+    out[k] = v;
+  }
+  return out;
+}
+
 /**
  * Validates an uploaded RC document (PDF, JPEG, or PNG) via magic bytes, capped at 4 MB.
  * @param {string} rawDataUri
@@ -882,7 +984,7 @@ function createCatalogService(db, config, primeApi, mailer = null, webPush = nul
       service_name: def ? def.name : row.service_slug,
       category_id: row.category_id,
       request_summary: row.request_summary,
-      response_data: parsedResp,
+      response_data: includeAdmin ? parsedResp : sanitizeCustomerResponseData(parsedResp),
       has_file: Boolean(row.file_path),
       file_mime: row.file_mime,
       price_charged_inr: Number(row.price_charged_inr),

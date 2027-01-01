@@ -1,7 +1,7 @@
 /* Dedicated Individual Service Page Controller (/services/:slug, CSP-safe, zero innerHTML) */
 (function () {
   const { request, setCsrfToken, toast } = window.SDApi;
-  const { el, clear, formatInr, formatIst, statusBadge, renderLiveProgress, renderInputChips, renderRemarkBox, renderEmptyState, svgIcon, enableMobileCards, sliceForPreview, renderViewAllFooter } = window.SDUi;
+  const { el, clear, formatInr, formatIst, statusBadge, renderLiveProgress, renderInputChips, renderServiceResponseDetails, renderRemarkBox, renderEmptyState, svgIcon, enableMobileCards, sliceForPreview, renderViewAllFooter } = window.SDUi;
 
   const CATEGORY_ICONS = {
     'll-exam': ['M12 15a5 5 0 1 0 0-10 5 5 0 0 0 0 10z', 'M8.5 14.5L7 22l5-3 5 3-1.5-7.5'],
@@ -208,8 +208,12 @@
         { class: 'svc-result-kv' },
         el('span', { class: 'kv-key', text: 'Order Code' }),
         el('span', { class: 'kv-val mono', text: order.order_code }),
-        el('span', { class: 'kv-key', text: 'Reference ID' }),
-        el('span', { class: 'kv-val mono', text: order.primeapi_ref_id || '—' }),
+        order.primeapi_ref_id && order.primeapi_ref_id !== order.order_code
+          ? el('span', { class: 'kv-key', text: 'Reference ID' })
+          : null,
+        order.primeapi_ref_id && order.primeapi_ref_id !== order.order_code
+          ? el('span', { class: 'kv-val mono', text: order.primeapi_ref_id })
+          : null,
         el('span', { class: 'kv-key', text: 'Total Amount' }),
         el('span', {
           class: 'kv-val mono',
@@ -432,14 +436,11 @@
           )
         );
       }
-      body.appendChild(
-        el(
-          'div',
-          { class: 'stack', style: 'gap:6px;' },
-          el('span', { class: 'field-label', text: 'Service Response' }),
-          el('pre', { class: 'svc-json-pre', text: JSON.stringify(order.response_data, null, 2) })
-        )
-      );
+      const detailsEl = renderServiceResponseDetails(order.response_data, {
+        label: 'Request Details',
+        hideMessage: Boolean(order.primeapi_message),
+      });
+      if (detailsEl) body.appendChild(detailsEl);
     }
     card.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }

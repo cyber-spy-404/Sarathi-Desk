@@ -3733,12 +3733,36 @@ tbody tr:last-child td:last-child {
 .svc-result-kv {
   display: grid;
   grid-template-columns: minmax(110px, auto) 1fr;
-  gap: 6px 14px;
+  gap: 8px 14px;
   padding: 12px 14px;
   border-radius: var(--r-md);
   background: var(--bg-subtle);
   border: 1px solid var(--border);
-  font-size: 12px;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.svc-response-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.svc-privacy-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--tile-mint-bg);
+  color: var(--tile-mint-icon);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.4;
+  white-space: nowrap;
 }
 
 .svc-json-pre {
