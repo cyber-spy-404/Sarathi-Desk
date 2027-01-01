@@ -2229,4 +2229,4 @@ function createCatalogService(db, config, primeApi, mailer = null, webPush = nul
   };
 }
 
-module.exports = { createCatalogService, validateServiceParams, extractBinaryArtifact };
+module.exports = { createCatalogService, validateServiceParams, extractBinaryArtifact, validateRcDocumentDataUri };

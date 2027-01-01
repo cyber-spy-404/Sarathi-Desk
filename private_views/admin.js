@@ -11,6 +11,7 @@
     serviceOrders: [],
     manualQueue: [],
     manualLlOrders: [],
+    quickChecks: [],
     topups: [],
     resets: [],
   };
@@ -2326,12 +2327,145 @@
     container.appendChild(wrap);
   }
 
+  function renderQuickChecks() {
+    const container = $('admQuickChecksContainer');
+    const badge = $('admQuickChecksCount');
+    const list = state.quickChecks || [];
+    const pendingCount = list.filter((r) => r.status === 'PENDING').length;
+    if (badge) badge.textContent = `${pendingCount} pending`;
+    if (!container) return;
+    clear(container);
+
+    if (!list.length) {
+      container.appendChild(
+        el('div', { class: 'cell-sub', style: 'padding:12px 0;', text: 'No pre-login quick-check leads yet.' })
+      );
+      return;
+    }
+
+    const wrap = el('div', { class: 'table-wrap' });
+    const tbl = el('table');
+    tbl.appendChild(
+      el('thead', {}, el('tr', {}, ['Time (IST)', 'Ref / Type', 'Vehicle', 'WhatsApp / Mobile', 'RC File', 'Status', 'Actions'].map((h) => el('th', { text: h }))))
+    );
+    const tbody = el('tbody');
+    for (const q of list) {
+      const actions = el('div', { class: 'cell-actions' });
+      if (q.whatsapp_url) {
+        actions.appendChild(
+          el('a', {
+            class: 'btn btn-download-success btn-sm',
+            href: q.whatsapp_url,
+            target: '_blank',
+            rel: 'noopener noreferrer',
+            text: 'WhatsApp',
+          })
+        );
+      }
+      if (q.status === 'PENDING') {
+        actions.appendChild(
+          el('button', {
+            type: 'button',
+            class: 'btn btn-secondary btn-sm',
+            text: 'Contacted',
+            onClick: async () => {
+              try {
+                await request(`/api/admin/quick-checks/${q.id}`, { method: 'PATCH', body: { status: 'CONTACTED' } });
+                toast(`Marked ${q.request_code} as contacted.`, 'success');
+                await loadManualQueue();
+              } catch (err) {
+                toast(err.message || 'Update failed.', 'danger');
+              }
+            },
+          })
+        );
+      }
+      if (q.status !== 'CLOSED') {
+        actions.appendChild(
+          el('button', {
+            type: 'button',
+            class: 'btn btn-ghost btn-sm',
+            text: 'Close',
+            onClick: async () => {
+              try {
+                await request(`/api/admin/quick-checks/${q.id}`, { method: 'PATCH', body: { status: 'CLOSED' } });
+                toast(`Closed ${q.request_code}.`, 'info');
+                await loadManualQueue();
+              } catch (err) {
+                toast(err.message || 'Update failed.', 'danger');
+              }
+            },
+          })
+        );
+      }
+
+      tbody.appendChild(
+        el(
+          'tr',
+          {},
+          el('td', { class: 'mono cell-sub ts-cell', text: formatIst(q.created_at) }),
+          el(
+            'td',
+            {},
+            el(
+              'div',
+              { class: 'cell-stack' },
+              el('span', { class: 'mono', style: 'font-weight:600;', text: q.request_code }),
+              el('span', { class: 'cell-sub', text: q.kind === 'challan' ? 'Challan Check' : 'Insurance Check' })
+            )
+          ),
+          el('td', {}, el('span', { class: 'mono', style: 'font-weight:600;', text: q.vehicle_number })),
+          el('td', {}, el('span', { class: 'mono tabular', text: q.phone })),
+          el(
+            'td',
+            {},
+            q.has_rc
+              ? el('a', {
+                  class: 'btn btn-secondary btn-sm',
+                  href: `/api/admin/quick-checks/${q.id}/rc`,
+                  target: '_blank',
+                  rel: 'noopener noreferrer',
+                  text: q.rc_mime === 'application/pdf' ? 'View PDF' : 'View RC',
+                })
+              : el('span', { class: 'cell-sub', text: '—' })
+          ),
+          el(
+            'td',
+            {},
+            el('span', {
+              class:
+                q.status === 'CONTACTED'
+                  ? 'badge badge-info'
+                  : q.status === 'CLOSED'
+                    ? 'badge badge-success'
+                    : 'badge badge-warn',
+              text: q.status === 'CONTACTED' ? 'Contacted' : q.status === 'CLOSED' ? 'Closed' : 'Pending',
+            })
+          ),
+          el('td', {}, actions)
+        )
+      );
+    }
+    tbl.appendChild(tbody);
+    wrap.appendChild(tbl);
+    enableMobileCards(wrap);
+    container.appendChild(wrap);
+  }
+
   async function loadManualQueue() {
     try {
-      const res = await request('/api/admin/manual-queue');
+      const [res, qcRes] = await Promise.all([
+        request('/api/admin/manual-queue'),
+        request('/api/admin/quick-checks').catch(() => ({ data: { requests: [] } })),
+      ]);
       state.manualQueue = res.data.orders || [];
       state.manualLlOrders = res.data.ll_orders || [];
+      state.quickChecks = qcRes?.data?.requests || [];
       renderManualQueue();
+      renderQuickChecks();
+      const pendingQc = state.quickChecks.filter((r) => r.status === 'PENDING').length;
+      const countEl = $('admManualQueueCount');
+      if (countEl) countEl.textContent = String(state.manualLlOrders.length + state.manualQueue.length + pendingQc);
     } catch (err) {
       toast(err.message || 'Could not load manual queue.', 'danger');
     }

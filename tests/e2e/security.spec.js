@@ -66,7 +66,8 @@ test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
       if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`);
     });
     await page.goto(srv.baseUrl, { waitUntil: 'networkidle' });
-    await expect(page.locator('#authSection [role="tab"]')).toHaveText(['Sign In', 'Register']);
+    await expect(page.locator('.auth-card [role="tab"]')).toHaveText(['Sign In', 'Register']);
+    await expect(page.locator('#quickCheckSection [role="tab"]')).toHaveText(['Check Challan', 'Check Insurance']);
     await expect(page.locator('#loginSubmitBtn')).toBeVisible();
     expect(errors).toEqual([]);
   });
@@ -204,7 +205,8 @@ test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
 
     // Unauthenticated entry shows ONLY Sign In and Register (no QR tab, promo, Hot Services, or drawer toggle)
     await desktopPage.goto(srv.baseUrl);
-    await expect(desktopPage.locator('#authSection [role="tab"]')).toHaveText(['Sign In', 'Register']);
+    await expect(desktopPage.locator('.auth-card [role="tab"]')).toHaveText(['Sign In', 'Register']);
+    await expect(desktopPage.locator('#quickCheckSection [role="tab"]')).toHaveText(['Check Challan', 'Check Insurance']);
     await expect(desktopPage.locator('#publicCatalogSection')).toHaveCount(0);
     await expect(desktopPage.locator('#navDrawerToggle')).toBeHidden();
 

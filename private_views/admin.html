@@ -15,7 +15,7 @@
   <script src="/js/theme.js"></script>
   <link rel="stylesheet" href="/css/tokens.css?v=20261231a" />
   <link rel="stylesheet" href="/css/motion.css?v=20261229a" />
-  <link rel="stylesheet" href="/css/components.css?v=20270101b" />
+  <link rel="stylesheet" href="/css/components.css?v=20270101d" />
 </head>
 <body>
   <header class="site-header">
@@ -189,6 +189,16 @@
           </div>
         </div>
         <div id="admManualQueueContainer"></div>
+        <div class="stack" style="gap:10px;margin-top:20px;padding-top:18px;border-top:1px solid var(--border);">
+          <div class="row-between" style="flex-wrap:wrap;gap:8px;">
+            <div>
+              <h3 class="card-title" style="font-size:15px;">Pre-Login Quick Checks (WhatsApp Leads)</h3>
+              <p class="card-desc">Unauthenticated Challan &amp; Insurance check requests submitted from the landing page.</p>
+            </div>
+            <span id="admQuickChecksCount" class="badge badge-info">0 pending</span>
+          </div>
+          <div id="admQuickChecksContainer"></div>
+        </div>
       </div>
 
       <div id="admPanelTopups" role="tabpanel" aria-labelledby="admTabTopups" class="card" hidden>
@@ -424,7 +434,7 @@
   <script src="/js/api.js"></script>
   <script src="/js/ui.js?v=20270101d"></script>
   <script src="/js/push-client.js?v=20261231a"></script>
-  <script src="/js/admin.js?v=20270101c"></script>
+  <script src="/js/admin.js?v=20270101d"></script>
   <script src="/js/pwa.js?v=20261227e"></script>
 </body>
 </html>

@@ -35,7 +35,7 @@
   <script src="/js/theme.js?v=20261227a"></script>
   <link rel="stylesheet" href="/css/tokens.css?v=20261231a" />
   <link rel="stylesheet" href="/css/motion.css?v=20261229a" />
-  <link rel="stylesheet" href="/css/components.css?v=20270101b" />
+  <link rel="stylesheet" href="/css/components.css?v=20270101d" />
 </head>
 <body>
   <header class="site-header">
@@ -177,6 +177,110 @@
           <button id="registerSubmitBtn" type="submit" class="btn btn-primary btn-lg btn-block">Create Account</button>
         </form>
       </div>
+
+      <section id="quickCheckSection" class="card qc-shell" aria-labelledby="qcHeading" data-animate="fade-up">
+        <div class="qc-head">
+          <div class="qc-head-copy">
+            <div class="qc-kicker-row">
+              <span class="qc-pill">No Login Needed</span>
+              <span class="qc-pill is-wa">WhatsApp Update</span>
+            </div>
+            <h2 id="qcHeading" class="qc-title">Instant Vehicle Check</h2>
+            <p class="qc-sub">Check pending traffic challan or vehicle insurance details in seconds. Our desk replies directly on WhatsApp.</p>
+          </div>
+          <div class="qc-selector" role="tablist" aria-label="Quick check service">
+            <button type="button" class="qc-tab is-active" role="tab" id="qcTabChallan" aria-selected="true" aria-controls="qcPanelChallan">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="6" y="3" width="12" height="18" rx="2"></rect>
+                <circle cx="12" cy="8" r="1.4"></circle>
+                <circle cx="12" cy="12" r="1.4"></circle>
+                <circle cx="12" cy="16" r="1.4"></circle>
+              </svg>
+              <span>Check Challan</span>
+            </button>
+            <button type="button" class="qc-tab" role="tab" id="qcTabInsurance" aria-selected="false" aria-controls="qcPanelInsurance">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                <path d="M9 12l2 2 4-4"></path>
+              </svg>
+              <span>Check Insurance</span>
+            </button>
+          </div>
+        </div>
+
+        <form id="qcPanelChallan" role="tabpanel" aria-labelledby="qcTabChallan" class="qc-form" novalidate>
+          <div id="qcChallanBanner" class="banner banner-danger" role="alert" hidden></div>
+          <input id="qcChallanHp" class="qc-hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" />
+          <div class="qc-grid qc-grid-2">
+            <div class="field">
+              <label class="field-label" for="qcChallanVehicle">Number Plate <span class="qc-req">*</span></label>
+              <input id="qcChallanVehicle" class="input mono qc-plate-input" type="text" maxlength="16" autocomplete="off" placeholder="e.g. WB59D37383" required />
+              <span id="qcChallanVehicleError" class="field-error" hidden></span>
+            </div>
+            <div class="field">
+              <label class="field-label" for="qcChallanWhatsapp">WhatsApp Number <span class="qc-req">*</span></label>
+              <input id="qcChallanWhatsapp" class="input mono" type="tel" inputmode="numeric" maxlength="13" autocomplete="tel" placeholder="10-digit WhatsApp number" required />
+              <span id="qcChallanWhatsappError" class="field-error" hidden></span>
+            </div>
+          </div>
+          <div class="qc-actions">
+            <span class="qc-privacy-note">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="11" width="18" height="11" rx="2"></rect>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+              </svg>
+              <span>Encrypted &amp; used only to reply on WhatsApp.</span>
+            </span>
+            <button id="qcChallanSubmitBtn" type="submit" class="btn btn-primary btn-lg qc-submit-btn">Check Challan</button>
+          </div>
+        </form>
+
+        <form id="qcPanelInsurance" role="tabpanel" aria-labelledby="qcTabInsurance" class="qc-form" hidden novalidate>
+          <div id="qcInsuranceBanner" class="banner banner-danger" role="alert" hidden></div>
+          <input id="qcInsuranceHp" class="qc-hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" />
+          <div class="qc-grid qc-grid-2">
+            <div class="field">
+              <label class="field-label" for="qcInsVehicle">Vehicle Number <span class="qc-req">*</span></label>
+              <input id="qcInsVehicle" class="input mono qc-plate-input" type="text" maxlength="16" autocomplete="off" placeholder="e.g. WB59HDHE" required />
+              <span id="qcInsVehicleError" class="field-error" hidden></span>
+            </div>
+            <div class="field">
+              <label class="field-label" for="qcInsMobile">Mobile Number <span class="qc-req">*</span></label>
+              <input id="qcInsMobile" class="input mono" type="tel" inputmode="numeric" maxlength="13" autocomplete="tel" placeholder="10-digit mobile / WhatsApp" required />
+              <span id="qcInsMobileError" class="field-error" hidden></span>
+            </div>
+          </div>
+          <div class="field">
+            <label class="field-label" for="qcInsRcInput">Vehicle's RC Photo / PDF <span class="qc-req">*</span></label>
+            <label id="qcInsDropzone" class="qc-dropzone" for="qcInsRcInput">
+              <input id="qcInsRcInput" class="qc-file-native" type="file" accept="image/jpeg,image/png,application/pdf" required />
+              <span class="qc-drop-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="17 8 12 3 7 8"></polyline>
+                  <line x1="12" y1="3" x2="12" y2="15"></line>
+                </svg>
+              </span>
+              <span class="qc-drop-copy">
+                <span class="qc-drop-title">Tap to upload or drop RC photo</span>
+                <span class="qc-drop-hint">JPG, PNG, or PDF · max 4 MB</span>
+              </span>
+            </label>
+            <div id="qcInsFilePreview" class="qc-file-preview" hidden></div>
+            <span id="qcInsRcError" class="field-error" hidden></span>
+          </div>
+          <div class="qc-actions">
+            <span class="qc-privacy-note">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="11" width="18" height="11" rx="2"></rect>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+              </svg>
+              <span>RC file stays private to our support desk only.</span>
+            </span>
+            <button id="qcInsSubmitBtn" type="submit" class="btn btn-primary btn-lg qc-submit-btn">Check Insurance</button>
+          </div>
+        </form>
+      </section>
 
       <ul class="auth-trust" aria-label="Platform highlights" data-animate="fade-up">
         <li class="auth-trust-item">
@@ -665,6 +769,7 @@
   <script src="/js/push-client.js?v=20261231a"></script>
   <script src="/js/services-nav.js?v=20261231a"></script>
   <script src="/js/catalog.js?v=20270101b"></script>
+  <script src="/js/quick-checks.js?v=20270101b"></script>
   <script src="/js/app.js?v=20270101b"></script>
   <script src="/js/pwa.js?v=20261227e"></script>
 </body>

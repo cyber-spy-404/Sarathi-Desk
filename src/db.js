@@ -297,6 +297,25 @@ CREATE TABLE IF NOT EXISTS catalog_sync_logs (
 );
 CREATE INDEX IF NOT EXISTS idx_catalog_sync_created ON catalog_sync_logs(created_at DESC);
 
+CREATE TABLE IF NOT EXISTS quick_check_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  request_code TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL CHECK (kind IN ('challan', 'insurance')),
+  vehicle_number TEXT NOT NULL,
+  phone_enc TEXT NOT NULL,
+  phone_masked TEXT NOT NULL,
+  rc_path TEXT,
+  rc_mime TEXT,
+  rc_ext TEXT,
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'CONTACTED', 'CLOSED')),
+  admin_note TEXT,
+  requester_ip TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_quick_checks_status_created ON quick_check_requests(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_quick_checks_created ON quick_check_requests(created_at DESC);
+
 CREATE TABLE IF NOT EXISTS service_orders (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   order_code TEXT NOT NULL UNIQUE,

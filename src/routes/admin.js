@@ -23,7 +23,7 @@ const { parsePositiveIntId, sanitizeDownloadFilename } = require('../middleware/
 const { createResetOrigin, issuePasswordResetToken } = require('../services/passwordReset');
 const { logServiceAudit, queryServiceAudit, getServiceAuditSummary } = require('../services/serviceAudit');
 
-function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderService, walletService, catalogService = null, catalogSync = null, telegram = null }) {
+function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderService, walletService, catalogService = null, catalogSync = null, telegram = null, quickChecks = null }) {
   const router = express.Router();
 
   const skipInTest = () => config.nodeEnv === 'test' && !config.enableRateLimitInTest;
@@ -148,6 +148,7 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
         latest_switched_event_id: latestSwitchedEventId,
         latest_switched_items: latestSwitchedItems,
         latest_switched_at: latestSwitchedAt,
+        pending_quick_checks_count: quickChecks ? quickChecks.countPending() : 0,
         pending_payments: {
           total_count: combinedPayments.length,
           wallet_topups_count: pendingTopups.length,
@@ -1668,6 +1669,68 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
       )
       .all();
     res.json({ status: true, data: { logs: rows } });
+  });
+
+  // Pre-login Quick Checks (Challan & Insurance leads submitted without login).
+  router.get('/quick-checks', (req, res) => {
+    if (!quickChecks) return res.json({ status: true, data: { requests: [], pending_count: 0 } });
+    const status = String(req.query.status || '').trim().toUpperCase();
+    const requests = quickChecks.listForAdmin({ status, limit: req.query.limit || 100 });
+    return res.json({
+      status: true,
+      data: { requests, pending_count: quickChecks.countPending() },
+    });
+  });
+
+  router.get('/quick-checks/:id/rc', async (req, res) => {
+    if (!quickChecks) return res.status(404).json({ status: false, code: 404, error: 'Not available.' });
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ status: false, code: 400, error: 'Invalid quick check ID.' });
+    const fileInfo = quickChecks.resolveRcFile(id);
+    if (!fileInfo.ok) {
+      return res.status(fileInfo.code || 404).json({ status: false, code: fileInfo.code || 404, error: fileInfo.error });
+    }
+    let buf;
+    try {
+      buf = await fs.promises.readFile(fileInfo.safePath);
+    } catch {
+      return res.status(404).json({ status: false, code: 404, error: 'RC file missing or expired.' });
+    }
+    const SAFE_INLINE = new Set(['application/pdf', 'image/jpeg', 'image/png']);
+    const isSafe = SAFE_INLINE.has(fileInfo.mimeType);
+    const safeName = sanitizeDownloadFilename(`${fileInfo.requestCode}-rc${fileInfo.ext}`, 'rc-document.bin');
+    const disp = !isSafe || req.query.download === '1' ? 'attachment' : 'inline';
+    res.setHeader('Content-Type', isSafe ? fileInfo.mimeType : 'application/octet-stream');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Vary', 'Cookie');
+    res.setHeader(
+      'Content-Security-Policy',
+      disp === 'attachment'
+        ? "default-src 'none'; sandbox"
+        : fileInfo.mimeType === 'application/pdf'
+          ? "default-src 'none'; object-src 'self'; frame-ancestors 'none'"
+          : "default-src 'none'; img-src 'self'"
+    );
+    res.setHeader('Content-Disposition', `${disp}; filename="${safeName}"`);
+    return res.send(buf);
+  });
+
+  router.patch('/quick-checks/:id', auth.requireCsrf, (req, res) => {
+    if (!quickChecks) return res.status(503).json({ status: false, code: 503, error: 'Quick checks unavailable.' });
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) return res.status(400).json({ status: false, code: 400, error: 'Invalid quick check ID.' });
+    const updated = quickChecks.updateStatus({
+      id,
+      status: req.body?.status,
+      adminNote: req.body?.admin_note,
+      actorUserId: req.user.id,
+      ip: auth.getClientIp(req),
+    });
+    if (!updated.ok) {
+      return res.status(updated.code || 422).json({ status: false, code: updated.code || 422, error: updated.error });
+    }
+    return res.json({ status: true, data: { request: updated.request } });
   });
 
   return router;

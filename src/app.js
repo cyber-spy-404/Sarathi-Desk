@@ -19,7 +19,9 @@ const { createCatalogService } = require('./services/catalog');
 const { createCatalogSyncService } = require('./services/catalogSync');
 const { createWebPushService } = require('./services/webPush');
 const { createTelegramService } = require('./services/telegram/telegram.service');
+const { createQuickChecksService } = require('./services/quickChecks');
 const { CATALOG_BY_SLUG } = require('./data/primeapiCatalog');
+const { createPublicRouter } = require('./routes/public');
 const { createAuthRouter } = require('./routes/auth');
 const { createOrdersRouter } = require('./routes/orders');
 const { createServicesRouter } = require('./routes/services');
@@ -88,6 +90,7 @@ function createApp(config, db) {
   const orderService = createOrderService(db, config, primeApi, walletService, payflow, mailer, webPush, telegram);
   const catalogService = createCatalogService(db, config, primeApi, mailer, webPush, telegram, codeNaxus);
   const catalogSync = createCatalogSyncService(db, config, primeApi, mailer, webPush, telegram);
+  const quickChecks = createQuickChecksService(db, config, mailer, webPush, telegram);
 
   // Mount signed PayFlow webhook endpoint BEFORE express.json() so HMAC-SHA256 verifies raw bytes.
   app.use(
@@ -98,6 +101,7 @@ function createApp(config, db) {
   // Tight JSON body limits on endpoints that never accept file uploads (memory/DoS defense).
   app.use(['/api/auth', '/api/admin-auth', '/api/wallet'], express.json({ limit: '32kb' }));
   app.use('/api/push', express.json({ limit: '8kb' }));
+  app.use('/api/public', express.json({ limit: '6mb' }));
   app.use('/api/mail-relay', express.json({ limit: '64kb' }));
   // Compressed base64 photo upload up to 5 MB raw (~6.7 MB base64).
   app.use(express.json({ limit: '8mb' }));
@@ -150,12 +154,13 @@ function createApp(config, db) {
   });
 
   app.use('/api/mail-relay', createMailRelayRouter({ config, mailQueue }));
+  app.use('/api/public', createPublicRouter({ config, auth, quickChecks }));
   app.use('/api', createAuthRouter({ db, config, primeApi, payflow, auth, qrLogin, mailer, telegram }));
   app.use('/api/orders', createOrdersRouter({ db, config, auth, orderService }));
   app.use('/api/services', createServicesRouter({ db, config, auth, catalogService }));
   app.use('/api/wallet', createWalletRouter({ db, config, auth, walletService }));
   app.use('/api/push', createPushRouter({ config, auth, webPush }));
-  app.use('/api/admin', createAdminRouter({ db, config, primeApi, payflow, auth, orderService, walletService, catalogService, catalogSync, telegram }));
+  app.use('/api/admin', createAdminRouter({ db, config, primeApi, payflow, auth, orderService, walletService, catalogService, catalogSync, telegram, quickChecks }));
 
   // Unknown API routes return clean JSON 404.
   app.use('/api', (_req, res) => {
