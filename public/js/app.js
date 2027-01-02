@@ -2753,8 +2753,13 @@
         },
         onRequireLogin: () => {
           window.scrollTo({ top: 0, behavior: 'smooth' });
-          const idInput = $('loginIdentifier');
-          if (idInput) idInput.focus();
+          const isTouchLike =
+            (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse), (hover: none)').matches) ||
+            (navigator.maxTouchPoints > 0 && window.innerWidth <= 900);
+          if (!isTouchLike) {
+            const idInput = $('loginIdentifier');
+            if (idInput) idInput.focus();
+          }
         },
       });
     }

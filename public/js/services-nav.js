@@ -626,7 +626,12 @@
 
     const catalog = await fetchCatalogOnce();
     if (catalog) renderDrawerCategories();
-    const preferredFocus = drawerPanel.querySelector('.nav-drawer-search-input') || drawerPanel.querySelector('.icon-btn');
+    const isTouchLike =
+      (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse), (hover: none)').matches) ||
+      (navigator.maxTouchPoints > 0 && window.innerWidth <= 900);
+    const preferredFocus = isTouchLike
+      ? drawerPanel.querySelector('.icon-btn')
+      : drawerPanel.querySelector('.nav-drawer-search-input') || drawerPanel.querySelector('.icon-btn');
     if (preferredFocus) preferredFocus.focus();
   }
 

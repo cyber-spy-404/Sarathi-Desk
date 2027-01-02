@@ -25,7 +25,7 @@ test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
     srv = null;
   });
 
-  test('OWASP A05: Security headers, strict CSP, and blocked sensitive file exposure', async ({ request, page }) => {
+  test('OWASP A05: Security headers, strict CSP, and blocked sensitive file exposure', async ({ request, page, browser }) => {
     const res = await request.get(`${srv.baseUrl}/`);
     expect(res.status()).toBe(200);
     const headers = res.headers();
@@ -72,6 +72,21 @@ test.describe('SarathiDesk Playwright E2E Security & Functional Suite', () => {
     await expect(page.locator('#qcPanelInsurance')).toBeHidden();
     await expect(page.locator('#loginSubmitBtn')).toBeVisible();
     expect(errors).toEqual([]);
+
+    // Mobile touch taps must open Quick Check forms without auto-focusing inputs (no soft keyboard hijack).
+    const touchCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    try {
+      const mp = await touchCtx.newPage();
+      await mp.goto(srv.baseUrl, { waitUntil: 'networkidle' });
+      await mp.tap('#qcTabChallan');
+      await expect(mp.locator('#qcPanelChallan')).toBeVisible();
+      expect(await mp.evaluate(() => ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName || ''))).toBe(false);
+      await mp.tap('#qcTabInsurance');
+      await expect(mp.locator('#qcPanelInsurance')).toBeVisible();
+      expect(await mp.evaluate(() => ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName || ''))).toBe(false);
+    } finally {
+      await touchCtx.close();
+    }
   });
 
   test('OWASP A03: Stored/DOM XSS payloads neutralized across user portal, admin console & qr-approve', async ({ browser }) => {

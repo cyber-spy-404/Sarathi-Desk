@@ -41,6 +41,13 @@
     node.hidden = false;
   }
 
+  function isTouchLikeDevice() {
+    if (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse), (hover: none)').matches) {
+      return true;
+    }
+    return navigator.maxTouchPoints > 0 && window.innerWidth <= 900;
+  }
+
   function setActiveService(kind, { focusInput = false, returnFocusTo = null } = {}) {
     activeKind = kind === 'challan' || kind === 'insurance' ? kind : null;
     const isChallan = activeKind === 'challan';
@@ -60,8 +67,10 @@
 
     if (focusInput && activeKind) {
       const targetPanel = isChallan ? panelC : panelI;
-      const firstInput = isChallan ? $('qcChallanVehicle') : $('qcInsVehicle');
-      if (firstInput) firstInput.focus({ preventScroll: true });
+      if (!isTouchLikeDevice()) {
+        const firstInput = isChallan ? $('qcChallanVehicle') : $('qcInsVehicle');
+        if (firstInput) firstInput.focus({ preventScroll: true });
+      }
       targetPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     } else if (returnFocusTo) {
       const backBtn = returnFocusTo === 'insurance' ? tabI : tabC;
