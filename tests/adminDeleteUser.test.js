@@ -289,44 +289,22 @@ test('DELETE /api/admin/users/:id fails closed on durable Postgres error and pos
             }
             return { rowCount: 0, rows: [] };
           }
-          if (q.startsWith('INSERT INTO users')) {
-            const [id, name, email, phone, password_hash, state, city, role, wallet_balance_inr, is_active, created_at, updated_at] = params;
-            store.users.set(Number(id), { id: Number(id), name, email, phone, password_hash, state, city, role, wallet_balance_inr, is_active, created_at, updated_at });
-            return { rows: [] };
-          }
-          if (q.startsWith('INSERT INTO wallet_topups')) {
-            const [id, topup_code, user_id, amount_inr, payment_status] = params;
-            store.wallet_topups.set(Number(id), { id: Number(id), topup_code, user_id: Number(user_id), amount_inr, payment_status });
-            return { rows: [] };
-          }
-          if (q.startsWith('INSERT INTO wallet_transactions')) {
-            const [id, user_id, type, amount_inr, balance_after_inr] = params;
-            store.wallet_transactions.set(Number(id), { id: Number(id), user_id: Number(user_id), type, amount_inr, balance_after_inr });
-            return { rows: [] };
-          }
-          if (q.startsWith('INSERT INTO settings')) {
-            const [key, value, updated_at] = params;
-            store.settings.set(key, { key, value, updated_at });
-            return { rows: [] };
-          }
-          if (q.startsWith('INSERT INTO service_settings')) {
-            const [slug, retail_price_inr, is_enabled, upstream_available, upstream_price_inr, admin_disabled, fulfillment_mode, last_synced_at, updated_at] = params;
-            store.service_settings.set(slug, { slug, retail_price_inr, is_enabled, upstream_available, upstream_price_inr, admin_disabled, fulfillment_mode, last_synced_at, updated_at });
-            return { rows: [] };
-          }
-          if (q.startsWith('INSERT INTO telegram_notifications')) {
-            const [id, dedupe_key, request_type, request_ref, chat_id, message_html, status, attempt_count, max_attempts, next_attempt_at, last_attempt_at, sent_at, telegram_message_id, last_error, created_at, updated_at] = params;
-            store.telegram_notifications.set(Number(id), { id: Number(id), dedupe_key, request_type, request_ref, chat_id, message_html, status, attempt_count, max_attempts, next_attempt_at, last_attempt_at, sent_at, telegram_message_id, last_error, created_at, updated_at });
-            return { rows: [] };
-          }
-          if (q.startsWith('INSERT INTO push_subscriptions')) {
-            const [id, user_id, role, endpoint, p256dh, auth, user_agent, created_at, updated_at] = params;
-            store.push_subscriptions.set(Number(id), { id: Number(id), user_id: Number(user_id), role, endpoint, p256dh, auth, user_agent, created_at, updated_at });
-            return { rows: [] };
-          }
-          if (q.startsWith('INSERT INTO user_service_prices')) {
-            const [user_id, service_slug, retail_price_inr, updated_by, updated_at] = params;
-            store.user_service_prices.set(`${user_id}:${service_slug}`, { user_id: Number(user_id), service_slug, retail_price_inr, updated_by, updated_at });
+          if (q.startsWith('INSERT INTO ')) {
+            const m = /^INSERT INTO ([a-z_]+)\s*\(([^)]+)\)/.exec(q);
+            if (!m) throw new Error(`Unexpected fake INSERT: ${q}`);
+            const tbl = m[1];
+            const cols = m[2].split(',').map((c) => c.trim());
+            for (let offset = 0; offset < params.length; offset += cols.length) {
+              const obj = {};
+              cols.forEach((c, i) => { obj[c] = params[offset + i]; });
+              const pk =
+                tbl === 'settings' ? obj.key
+                : tbl === 'service_settings' ? obj.slug
+                : tbl === 'user_service_prices' ? `${obj.user_id}:${obj.service_slug}`
+                : Number(obj.id);
+              if (tbl === 'wallet_transactions' && store[tbl].has(pk)) continue;
+              store[tbl].set(pk, obj);
+            }
             return { rows: [] };
           }
           throw new Error(`Unexpected fake query: ${q}`);

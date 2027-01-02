@@ -255,6 +255,36 @@ function buildInsertSql(table, cols, placeholderFn) {
   return `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map((_, i) => placeholderFn(i)).join(', ')})`;
 }
 
+/**
+ * Executes parameterized multi-row Postgres INSERTs in bounded chunks so syncing
+ * N rows takes O(N / chunkSize) network round-trips instead of O(N).
+ * Always stays well below Postgres's 65,535 bind parameter limit.
+ */
+async function execBatchedInsert(client, { table, cols, rows, mapRow, conflictSql = '' }) {
+  if (!rows || !rows.length) return;
+  const colCount = cols.length;
+  const maxRowsPerBatch = Math.max(1, Math.min(200, Math.floor(60000 / colCount)));
+  const colList = cols.join(', ');
+  const tail = conflictSql ? ` ${conflictSql}` : '';
+
+  for (let start = 0; start < rows.length; start += maxRowsPerBatch) {
+    const slice = rows.slice(start, start + maxRowsPerBatch);
+    const params = [];
+    const tuples = [];
+    let p = 1;
+    for (const row of slice) {
+      const vals = mapRow(row);
+      const placeholders = [];
+      for (let i = 0; i < colCount; i += 1) {
+        placeholders.push(`$${p++}`);
+        params.push(vals[i]);
+      }
+      tuples.push(`(${placeholders.join(',')})`);
+    }
+    await client.query(`INSERT INTO ${table} (${colList}) VALUES ${tuples.join(',')}${tail}`, params);
+  }
+}
+
 function parsePgConnectionConfig(rawUrl) {
   const cleaned = String(rawUrl || '').trim();
   if (!cleaned) return null;
@@ -521,116 +551,109 @@ function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2
     const pushSubs = db.prepare('SELECT * FROM push_subscriptions ORDER BY id ASC').all();
     const tgNotifs = db.prepare('SELECT * FROM telegram_notifications ORDER BY id DESC LIMIT 300').all();
 
-    const pgNum = (i) => `$${i + 1}`;
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      for (const u of users) {
-        await client.query(
-          `INSERT INTO users (id, name, email, phone, password_hash, state, city, role, wallet_balance_inr, is_active, created_at, updated_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-           ON CONFLICT (id) DO UPDATE SET
-             name = EXCLUDED.name,
-             email = EXCLUDED.email,
-             phone = EXCLUDED.phone,
-             password_hash = EXCLUDED.password_hash,
-             state = EXCLUDED.state,
-             city = EXCLUDED.city,
-             role = EXCLUDED.role,
-             wallet_balance_inr = EXCLUDED.wallet_balance_inr,
-             is_active = EXCLUDED.is_active,
-             updated_at = EXCLUDED.updated_at`,
-          [
-            u.id, u.name, u.email, u.phone, u.password_hash,
-            u.state ?? null, u.city ?? null, u.role,
-            Math.round(Number(u.wallet_balance_inr || 0) * 100) / 100,
-            u.is_active ? 1 : 0, u.created_at, u.updated_at,
-          ]
-        );
-      }
-      for (const t of topups) {
-        await client.query(
-          `INSERT INTO wallet_topups (id, topup_code, user_id, amount_inr, payment_status, utr, payment_submitted_at, payment_verified_at, payment_verified_by, payment_reject_reason, receipt_token, gateway_provider, gateway_order_no, gateway_pay_url, gateway_expires_at, created_at, updated_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
-           ON CONFLICT (id) DO UPDATE SET
-             payment_status = EXCLUDED.payment_status,
-             utr = EXCLUDED.utr,
-             payment_submitted_at = EXCLUDED.payment_submitted_at,
-             payment_verified_at = EXCLUDED.payment_verified_at,
-             payment_verified_by = EXCLUDED.payment_verified_by,
-             payment_reject_reason = EXCLUDED.payment_reject_reason,
-             receipt_token = EXCLUDED.receipt_token,
-             gateway_provider = EXCLUDED.gateway_provider,
-             gateway_order_no = EXCLUDED.gateway_order_no,
-             gateway_pay_url = EXCLUDED.gateway_pay_url,
-             gateway_expires_at = EXCLUDED.gateway_expires_at,
-             updated_at = EXCLUDED.updated_at`,
-          [
-            t.id, t.topup_code, t.user_id,
-            Math.round(Number(t.amount_inr || 0) * 100) / 100,
-            t.payment_status, t.utr ?? null, t.payment_submitted_at ?? null,
-            t.payment_verified_at ?? null, t.payment_verified_by ?? null,
-            t.payment_reject_reason ?? null, t.receipt_token ?? null,
-            t.gateway_provider || 'builtin', t.gateway_order_no ?? null,
-            t.gateway_pay_url ?? null, t.gateway_expires_at ?? null,
-            t.created_at, t.updated_at,
-          ]
-        );
-      }
-      for (const w of wtx) {
-        await client.query(
-          `INSERT INTO wallet_transactions (id, user_id, type, amount_inr, balance_after_inr, ref_type, ref_code, note, created_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-           ON CONFLICT (id) DO NOTHING`,
-          [
-            w.id, w.user_id, w.type,
-            Math.round(Number(w.amount_inr || 0) * 100) / 100,
-            Math.round(Number(w.balance_after_inr || 0) * 100) / 100,
-            w.ref_type ?? null, w.ref_code ?? null, w.note ?? null, w.created_at,
-          ]
-        );
-      }
-      for (const s of settings) {
-        await client.query(
-          `INSERT INTO settings (key, value, updated_at)
-           VALUES ($1,$2,$3)
-           ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at`,
-          [s.key, s.value, s.updated_at]
-        );
-      }
-      for (const sv of svcSettings) {
-        await client.query(
-          `INSERT INTO service_settings (slug, retail_price_inr, is_enabled, upstream_available, upstream_price_inr, admin_disabled, fulfillment_mode, last_synced_at, updated_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-           ON CONFLICT (slug) DO UPDATE SET
-             retail_price_inr = EXCLUDED.retail_price_inr,
-             is_enabled = EXCLUDED.is_enabled,
-             upstream_available = EXCLUDED.upstream_available,
-             upstream_price_inr = EXCLUDED.upstream_price_inr,
-             admin_disabled = EXCLUDED.admin_disabled,
-             fulfillment_mode = EXCLUDED.fulfillment_mode,
-             last_synced_at = EXCLUDED.last_synced_at,
-             updated_at = EXCLUDED.updated_at`,
-          [
-            sv.slug, Math.round(Number(sv.retail_price_inr || 0) * 100) / 100,
-            sv.is_enabled ? 1 : 0, sv.upstream_available ? 1 : 0,
-            sv.upstream_price_inr == null ? null : Math.round(Number(sv.upstream_price_inr) * 100) / 100,
-            sv.admin_disabled ? 1 : 0, sv.fulfillment_mode === 'manual' ? 'manual' : 'api',
-            sv.last_synced_at ?? null, sv.updated_at,
-          ]
-        );
-      }
+      await execBatchedInsert(client, {
+        table: 'users',
+        cols: ['id', 'name', 'email', 'phone', 'password_hash', 'state', 'city', 'role', 'wallet_balance_inr', 'is_active', 'created_at', 'updated_at'],
+        rows: users,
+        mapRow: (u) => [
+          u.id, u.name, u.email, u.phone, u.password_hash,
+          u.state ?? null, u.city ?? null, u.role,
+          Math.round(Number(u.wallet_balance_inr || 0) * 100) / 100,
+          u.is_active ? 1 : 0, u.created_at, u.updated_at,
+        ],
+        conflictSql: `ON CONFLICT (id) DO UPDATE SET
+          name = EXCLUDED.name,
+          email = EXCLUDED.email,
+          phone = EXCLUDED.phone,
+          password_hash = EXCLUDED.password_hash,
+          state = EXCLUDED.state,
+          city = EXCLUDED.city,
+          role = EXCLUDED.role,
+          wallet_balance_inr = EXCLUDED.wallet_balance_inr,
+          is_active = EXCLUDED.is_active,
+          updated_at = EXCLUDED.updated_at`,
+      });
+      await execBatchedInsert(client, {
+        table: 'wallet_topups',
+        cols: ['id', 'topup_code', 'user_id', 'amount_inr', 'payment_status', 'utr', 'payment_submitted_at', 'payment_verified_at', 'payment_verified_by', 'payment_reject_reason', 'receipt_token', 'gateway_provider', 'gateway_order_no', 'gateway_pay_url', 'gateway_expires_at', 'created_at', 'updated_at'],
+        rows: topups,
+        mapRow: (t) => [
+          t.id, t.topup_code, t.user_id,
+          Math.round(Number(t.amount_inr || 0) * 100) / 100,
+          t.payment_status, t.utr ?? null, t.payment_submitted_at ?? null,
+          t.payment_verified_at ?? null, t.payment_verified_by ?? null,
+          t.payment_reject_reason ?? null, t.receipt_token ?? null,
+          t.gateway_provider || 'builtin', t.gateway_order_no ?? null,
+          t.gateway_pay_url ?? null, t.gateway_expires_at ?? null,
+          t.created_at, t.updated_at,
+        ],
+        conflictSql: `ON CONFLICT (id) DO UPDATE SET
+          payment_status = EXCLUDED.payment_status,
+          utr = EXCLUDED.utr,
+          payment_submitted_at = EXCLUDED.payment_submitted_at,
+          payment_verified_at = EXCLUDED.payment_verified_at,
+          payment_verified_by = EXCLUDED.payment_verified_by,
+          payment_reject_reason = EXCLUDED.payment_reject_reason,
+          receipt_token = EXCLUDED.receipt_token,
+          gateway_provider = EXCLUDED.gateway_provider,
+          gateway_order_no = EXCLUDED.gateway_order_no,
+          gateway_pay_url = EXCLUDED.gateway_pay_url,
+          gateway_expires_at = EXCLUDED.gateway_expires_at,
+          updated_at = EXCLUDED.updated_at`,
+      });
+      await execBatchedInsert(client, {
+        table: 'wallet_transactions',
+        cols: ['id', 'user_id', 'type', 'amount_inr', 'balance_after_inr', 'ref_type', 'ref_code', 'note', 'created_at'],
+        rows: wtx,
+        mapRow: (w) => [
+          w.id, w.user_id, w.type,
+          Math.round(Number(w.amount_inr || 0) * 100) / 100,
+          Math.round(Number(w.balance_after_inr || 0) * 100) / 100,
+          w.ref_type ?? null, w.ref_code ?? null, w.note ?? null, w.created_at,
+        ],
+        conflictSql: 'ON CONFLICT (id) DO NOTHING',
+      });
+      await execBatchedInsert(client, {
+        table: 'settings',
+        cols: ['key', 'value', 'updated_at'],
+        rows: settings,
+        mapRow: (s) => [s.key, s.value, s.updated_at],
+        conflictSql: 'ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at',
+      });
+      await execBatchedInsert(client, {
+        table: 'service_settings',
+        cols: ['slug', 'retail_price_inr', 'is_enabled', 'upstream_available', 'upstream_price_inr', 'admin_disabled', 'fulfillment_mode', 'last_synced_at', 'updated_at'],
+        rows: svcSettings,
+        mapRow: (sv) => [
+          sv.slug, Math.round(Number(sv.retail_price_inr || 0) * 100) / 100,
+          sv.is_enabled ? 1 : 0, sv.upstream_available ? 1 : 0,
+          sv.upstream_price_inr == null ? null : Math.round(Number(sv.upstream_price_inr) * 100) / 100,
+          sv.admin_disabled ? 1 : 0, sv.fulfillment_mode === 'manual' ? 'manual' : 'api',
+          sv.last_synced_at ?? null, sv.updated_at,
+        ],
+        conflictSql: `ON CONFLICT (slug) DO UPDATE SET
+          retail_price_inr = EXCLUDED.retail_price_inr,
+          is_enabled = EXCLUDED.is_enabled,
+          upstream_available = EXCLUDED.upstream_available,
+          upstream_price_inr = EXCLUDED.upstream_price_inr,
+          admin_disabled = EXCLUDED.admin_disabled,
+          fulfillment_mode = EXCLUDED.fulfillment_mode,
+          last_synced_at = EXCLUDED.last_synced_at,
+          updated_at = EXCLUDED.updated_at`,
+      });
 
       // Mutable/retention-pruned tables replace atomically inside the transaction
       // (users, wallet_topups, and wallet_transactions are NEVER deleted).
       await client.query('DELETE FROM user_service_prices');
-      for (const p of userPrices) {
-        await client.query(
-          `INSERT INTO user_service_prices (user_id, service_slug, retail_price_inr, updated_by, updated_at)
-           VALUES ($1,$2,$3,$4,$5)`,
-          [p.user_id, p.service_slug, Math.round(Number(p.retail_price_inr || 0) * 100) / 100, p.updated_by ?? null, p.updated_at]
-        );
-      }
+      await execBatchedInsert(client, {
+        table: 'user_service_prices',
+        cols: ['user_id', 'service_slug', 'retail_price_inr', 'updated_by', 'updated_at'],
+        rows: userPrices,
+        mapRow: (p) => [p.user_id, p.service_slug, Math.round(Number(p.retail_price_inr || 0) * 100) / 100, p.updated_by ?? null, p.updated_at],
+      });
 
       await client.query('DELETE FROM telegram_notifications');
       await client.query('DELETE FROM push_subscriptions');
@@ -638,38 +661,41 @@ function createPostgresSync(db, config, { poolFactory = null, pollIntervalMs = 2
       await client.query('DELETE FROM service_orders');
       await client.query('DELETE FROM orders');
 
-      const pgInsOrder = buildInsertSql('orders', ORDER_COLS, pgNum);
-      for (const o of orders) {
-        await client.query(pgInsOrder, ORDER_COLS.map((c) => normalizeVal(c, o[c])));
-      }
-      const pgInsReset = buildInsertSql('password_reset_orders', RESET_COLS, pgNum);
-      for (const r of resets) {
-        await client.query(pgInsReset, RESET_COLS.map((c) => normalizeVal(c, r[c])));
-      }
-      const pgInsSvcOrder = buildInsertSql('service_orders', SVC_ORDER_COLS, pgNum);
-      for (const so of svcOrders) {
-        await client.query(pgInsSvcOrder, SVC_ORDER_COLS.map((c) => normalizeVal(c, so[c])));
-      }
-      for (const ps of pushSubs) {
-        await client.query(
-          `INSERT INTO push_subscriptions (id, user_id, role, endpoint, p256dh, auth, user_agent, created_at, updated_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-          [ps.id, ps.user_id, ps.role === 'admin' ? 'admin' : 'user', ps.endpoint, ps.p256dh, ps.auth, ps.user_agent ?? null, ps.created_at, ps.updated_at]
-        );
-      }
-      for (const tn of tgNotifs) {
-        await client.query(
-          `INSERT INTO telegram_notifications
-           (id, dedupe_key, request_type, request_ref, chat_id, message_html, status, attempt_count, max_attempts, next_attempt_at, last_attempt_at, sent_at, telegram_message_id, last_error, created_at, updated_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
-          [
-            tn.id, tn.dedupe_key, tn.request_type, tn.request_ref, String(tn.chat_id),
-            tn.message_html, tn.status, Number(tn.attempt_count || 0), Number(tn.max_attempts || 4),
-            tn.next_attempt_at ?? null, tn.last_attempt_at ?? null, tn.sent_at ?? null,
-            tn.telegram_message_id ?? null, tn.last_error ?? null, tn.created_at, tn.updated_at,
-          ]
-        );
-      }
+      await execBatchedInsert(client, {
+        table: 'orders',
+        cols: ORDER_COLS,
+        rows: orders,
+        mapRow: (o) => ORDER_COLS.map((c) => normalizeVal(c, o[c])),
+      });
+      await execBatchedInsert(client, {
+        table: 'password_reset_orders',
+        cols: RESET_COLS,
+        rows: resets,
+        mapRow: (r) => RESET_COLS.map((c) => normalizeVal(c, r[c])),
+      });
+      await execBatchedInsert(client, {
+        table: 'service_orders',
+        cols: SVC_ORDER_COLS,
+        rows: svcOrders,
+        mapRow: (so) => SVC_ORDER_COLS.map((c) => normalizeVal(c, so[c])),
+      });
+      await execBatchedInsert(client, {
+        table: 'push_subscriptions',
+        cols: ['id', 'user_id', 'role', 'endpoint', 'p256dh', 'auth', 'user_agent', 'created_at', 'updated_at'],
+        rows: pushSubs,
+        mapRow: (ps) => [ps.id, ps.user_id, ps.role === 'admin' ? 'admin' : 'user', ps.endpoint, ps.p256dh, ps.auth, ps.user_agent ?? null, ps.created_at, ps.updated_at],
+      });
+      await execBatchedInsert(client, {
+        table: 'telegram_notifications',
+        cols: ['id', 'dedupe_key', 'request_type', 'request_ref', 'chat_id', 'message_html', 'status', 'attempt_count', 'max_attempts', 'next_attempt_at', 'last_attempt_at', 'sent_at', 'telegram_message_id', 'last_error', 'created_at', 'updated_at'],
+        rows: tgNotifs,
+        mapRow: (tn) => [
+          tn.id, tn.dedupe_key, tn.request_type, tn.request_ref, String(tn.chat_id),
+          tn.message_html, tn.status, Number(tn.attempt_count || 0), Number(tn.max_attempts || 4),
+          tn.next_attempt_at ?? null, tn.last_attempt_at ?? null, tn.sent_at ?? null,
+          tn.telegram_message_id ?? null, tn.last_error ?? null, tn.created_at, tn.updated_at,
+        ],
+      });
 
       await client.query('COMMIT');
       lastSyncedRev = targetRev;

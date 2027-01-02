@@ -156,10 +156,13 @@ test('postgresSync persists wallet-paid orders, service_orders, and password_res
           const m = /^INSERT INTO ([a-z_]+)\s*\(([^)]+)\)/.exec(q);
           const tbl = m[1];
           const cols = m[2].split(',').map((c) => c.trim());
-          const obj = {};
-          cols.forEach((c, i) => { obj[c] = params[i]; });
-          const pk = tbl === 'settings' ? obj.key : tbl === 'service_settings' ? obj.slug : tbl === 'user_service_prices' ? `${obj.user_id}:${obj.service_slug}` : Number(obj.id);
-          store[tbl].set(pk, obj);
+          for (let offset = 0; offset < params.length; offset += cols.length) {
+            const obj = {};
+            cols.forEach((c, i) => { obj[c] = params[offset + i]; });
+            const pk = tbl === 'settings' ? obj.key : tbl === 'service_settings' ? obj.slug : tbl === 'user_service_prices' ? `${obj.user_id}:${obj.service_slug}` : Number(obj.id);
+            if (tbl === 'wallet_transactions' && store[tbl].has(pk)) continue;
+            store[tbl].set(pk, obj);
+          }
           return { rows: [] };
         }
         throw new Error(`Unexpected SQL: ${q}`);

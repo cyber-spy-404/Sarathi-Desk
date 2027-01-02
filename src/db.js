@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS wallet_transactions (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_wallet_tx_user_created ON wallet_transactions(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_wallet_tx_type_amount ON wallet_transactions(type, amount_inr);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_wtx_unique_topup_credit ON wallet_transactions(ref_type, ref_code, type) WHERE type = 'CREDIT_TOPUP' AND ref_code IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_wtx_unique_refund_credit ON wallet_transactions(ref_type, ref_code, type) WHERE type = 'CREDIT_REFUND' AND ref_code IS NOT NULL;
 
@@ -186,6 +187,7 @@ CREATE TABLE IF NOT EXISTS orders (
 );
 CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_user_status_created ON orders(user_id, order_status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_active_poll ON orders(order_status, primeapi_order_id);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(order_status);
 CREATE INDEX IF NOT EXISTS idx_orders_app_id ON orders(application_id);
@@ -338,6 +340,7 @@ CREATE TABLE IF NOT EXISTS service_orders (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_svc_orders_user_created ON service_orders(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_svc_orders_created ON service_orders(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_svc_orders_user_status ON service_orders(user_id, status);
 CREATE INDEX IF NOT EXISTS idx_svc_orders_user_slug_status ON service_orders(user_id, service_slug, status);
 CREATE INDEX IF NOT EXISTS idx_svc_orders_slug ON service_orders(service_slug);

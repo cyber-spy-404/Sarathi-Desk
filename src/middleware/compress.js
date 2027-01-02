@@ -35,8 +35,8 @@ function negotiateEncoding(acceptEncodingHeader) {
 
 /**
  * Zero-dependency Brotli/gzip response compressor for text/JSON/CSS/JS/SVG.
- * Uses fast gzip (Z_BEST_SPEED) for uncached dynamic responses to keep server CPU/latency low,
- * and Brotli (quality 4 — ~15-25% smaller than gzip) for ETag-cached static assets.
+ * Uses fast gzip (Z_BEST_SPEED) for uncached dynamic API responses to keep CPU/latency low,
+ * and Brotli quality 9 (or gzip level 6 fallback) cached by ETag for immutable static assets.
  */
 function compressResponse() {
   return function compressMiddleware(req, res, next) {
@@ -82,17 +82,24 @@ function compressResponse() {
 
     function compressAndSend(fullBuf, cb) {
       const etag = res.getHeader('ETag');
-      // Use Brotli only for cacheable non-API static assets; fast gzip for dynamic /api JSON.
+      // Use cached Brotli q9 only for non-API fixed static assets (never per-user bytes).
       // Check req.originalUrl (Express strips req.path inside mounted sub-routers).
       const rawUrl = String(req.originalUrl || req.path || '');
       const isApi = rawUrl === '/api' || rawUrl.startsWith('/api/') || rawUrl.startsWith('/api?');
       const cc = String(res.getHeader('Cache-Control') || '').toLowerCase();
-      const isCacheableStatic = Boolean(etag) && !isApi && !cc.includes('no-store');
-      const encoding = isCacheableStatic ? (acceptsBr ? 'br' : 'gzip') : (acceptsGzip ? 'gzip' : 'br');
-      const cacheKey = req.method === 'GET' && isCacheableStatic ? `${encoding}:${rawUrl.split('?')[0]}:${etag}` : null;
+      const allowCache = !isApi && Boolean(etag) && (!cc.includes('no-store') || Boolean(res.locals?.cacheCompressedStatic));
+      const encoding = allowCache ? (acceptsBr ? 'br' : 'gzip') : (acceptsGzip ? 'gzip' : 'br');
+      const cacheId = res.locals?.compressCacheKey || rawUrl.split('?')[0];
+      const cacheKey = req.method === 'GET' && allowCache && res.statusCode === 200
+        ? `${encoding}:${cacheId}:${etag}`
+        : null;
       if (cacheKey) {
         const hit = compressedCache.get(cacheKey);
-        if (hit) return sendEncoded(encoding, hit, cb);
+        if (hit) {
+          compressedCache.delete(cacheKey);
+          compressedCache.set(cacheKey, hit);
+          return sendEncoded(encoding, hit, cb);
+        }
       }
 
       const done = (err, compressed) => {
@@ -111,11 +118,11 @@ function compressResponse() {
       if (encoding === 'br') {
         zlib.brotliCompress(
           fullBuf,
-          { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: fullBuf.length } },
+          { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: allowCache ? 9 : 4, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: fullBuf.length } },
           done
         );
       } else {
-        zlib.gzip(fullBuf, { level: zlib.constants.Z_BEST_SPEED }, done);
+        zlib.gzip(fullBuf, { level: allowCache ? 6 : zlib.constants.Z_BEST_SPEED }, done);
       }
       return res;
     }

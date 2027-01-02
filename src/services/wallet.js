@@ -1,6 +1,6 @@
 'use strict';
 
-const { getSettings, runInTransaction } = require('../db');
+const { getSettings, prepareCached, runInTransaction } = require('../db');
 const { generateOrderCode } = require('../crypto');
 const { buildUpiPaymentUri, generateQrDataUrl, signPaymentReceiptToken } = require('../qr');
 const { PAYMENT_STATUS } = require('../constants');
@@ -81,7 +81,7 @@ function createWalletService(db, config, payflow = null, mailer = null, webPush 
   }
 
   function getBalance(userId) {
-    const row = db.prepare('SELECT wallet_balance_inr FROM users WHERE id = ? LIMIT 1').get(userId);
+    const row = prepareCached(db, 'SELECT wallet_balance_inr FROM users WHERE id = ? LIMIT 1').get(userId);
     return row ? Math.round(Number(row.wallet_balance_inr || 0) * 100) / 100 : 0;
   }
 
@@ -661,27 +661,33 @@ function createWalletService(db, config, payflow = null, mailer = null, webPush 
     const settings = getSettings(db);
     const balance = getBalance(userId);
     const balancePaise = Math.round(balance * 100);
-    const topups = db
-      .prepare('SELECT * FROM wallet_topups WHERE user_id = ? ORDER BY created_at DESC LIMIT 100')
-      .all(userId);
-    const transactions = db
-      .prepare('SELECT * FROM wallet_transactions WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 100')
-      .all(userId);
-    // Reconcile across the ENTIRE immutable ledger using integer paise (never truncated to LIMIT 100).
-    const allLedger = db
-      .prepare('SELECT type, amount_inr FROM wallet_transactions WHERE user_id = ?')
-      .all(userId);
-    let ledgerPaise = 0;
-    let creditedPaise = 0;
-    let debitedPaise = 0;
-    let refundedPaise = 0;
-    for (const row of allLedger) {
-      const paise = Math.round(Number(row.amount_inr || 0) * 100);
-      ledgerPaise += paise;
-      if (row.type === 'CREDIT_REFUND') refundedPaise += Math.max(0, paise);
-      else if (paise > 0) creditedPaise += paise;
-      else if (paise < 0) debitedPaise += Math.abs(paise);
-    }
+    const topups = prepareCached(
+      db,
+      'SELECT * FROM wallet_topups WHERE user_id = ? ORDER BY created_at DESC LIMIT 100'
+    ).all(userId);
+    const transactions = prepareCached(
+      db,
+      'SELECT * FROM wallet_transactions WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 100'
+    ).all(userId);
+    // Reconcile across the ENTIRE immutable ledger inside SQLite using integer paise (O(1) JS memory).
+    const agg = prepareCached(
+      db,
+      `WITH tx AS (
+         SELECT type, CAST(ROUND(COALESCE(amount_inr, 0) * 100) AS INTEGER) AS paise
+         FROM wallet_transactions
+         WHERE user_id = ?
+       )
+       SELECT
+         COALESCE(SUM(paise), 0) AS ledger_paise,
+         COALESCE(SUM(CASE WHEN type = 'CREDIT_REFUND' AND paise > 0 THEN paise ELSE 0 END), 0) AS refunded_paise,
+         COALESCE(SUM(CASE WHEN type != 'CREDIT_REFUND' AND paise > 0 THEN paise ELSE 0 END), 0) AS credited_paise,
+         COALESCE(SUM(CASE WHEN type != 'CREDIT_REFUND' AND paise < 0 THEN -paise ELSE 0 END), 0) AS debited_paise
+       FROM tx`
+    ).get(userId);
+    const ledgerPaise = Number(agg?.ledger_paise || 0);
+    const creditedPaise = Number(agg?.credited_paise || 0);
+    const debitedPaise = Number(agg?.debited_paise || 0);
+    const refundedPaise = Number(agg?.refunded_paise || 0);
     return {
       balance_inr: balance,
       ledger_balance_inr: ledgerPaise / 100,

@@ -6,6 +6,7 @@ const express = require('express');
 const {
   getSettings,
   updateSettings,
+  prepareCached,
   updateServiceOverride,
   getUserServicePrices,
   setUserServicePrice,
@@ -47,14 +48,13 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
 
   // Lightweight local-DB-only endpoint for Admin Console alert polling (zero external API calls).
   router.get('/alerts', (_req, res) => {
-    const offlineRows = db
-      .prepare(
-        `SELECT slug, last_synced_at, updated_at
-         FROM service_settings
-         WHERE upstream_available = 0 AND fulfillment_mode = 'manual' AND admin_disabled = 0
-         ORDER BY updated_at DESC`
-      )
-      .all();
+    const offlineRows = prepareCached(
+      db,
+      `SELECT slug, last_synced_at, updated_at
+       FROM service_settings
+       WHERE upstream_available = 0 AND fulfillment_mode = 'manual' AND admin_disabled = 0
+       ORDER BY updated_at DESC`
+    ).all();
     const offlineManualServices = offlineRows.map((r) => ({
       slug: r.slug,
       name: CATALOG_BY_SLUG.get(r.slug)?.name || r.slug,
@@ -64,9 +64,10 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
     let latestSwitchedEventId = null;
     let latestSwitchedItems = [];
     let latestSwitchedAt = null;
-    const recentLogs = db
-      .prepare("SELECT id, changes_json, created_at FROM catalog_sync_logs WHERE status = 'SUCCESS' ORDER BY id DESC LIMIT 20")
-      .all();
+    const recentLogs = prepareCached(
+      db,
+      "SELECT id, changes_json, created_at FROM catalog_sync_logs WHERE status = 'SUCCESS' ORDER BY id DESC LIMIT 20"
+    ).all();
     for (const row of recentLogs) {
       if (!row.changes_json) continue;
       try {
@@ -87,30 +88,27 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
       }
     }
 
-    const pendingTopups = db
-      .prepare(
-        `SELECT id, topup_code AS code, amount_inr, COALESCE(payment_submitted_at, updated_at, created_at) AS submitted_at
-         FROM wallet_topups
-         WHERE payment_status = 'SUBMITTED'
-         ORDER BY COALESCE(payment_submitted_at, updated_at, created_at) DESC, id DESC`
-      )
-      .all();
-    const pendingOrders = db
-      .prepare(
-        `SELECT id, order_code AS code, price_charged_inr AS amount_inr, COALESCE(payment_submitted_at, updated_at, created_at) AS submitted_at
-         FROM orders
-         WHERE order_status = 'PAYMENT_SUBMITTED'
-         ORDER BY COALESCE(payment_submitted_at, updated_at, created_at) DESC, id DESC`
-      )
-      .all();
-    const pendingResets = db
-      .prepare(
-        `SELECT id, reset_code AS code, price_charged_inr AS amount_inr, COALESCE(payment_submitted_at, updated_at, created_at) AS submitted_at
-         FROM password_reset_orders
-         WHERE status = 'PAYMENT_SUBMITTED'
-         ORDER BY COALESCE(payment_submitted_at, updated_at, created_at) DESC, id DESC`
-      )
-      .all();
+    const pendingTopups = prepareCached(
+      db,
+      `SELECT id, topup_code AS code, amount_inr, COALESCE(payment_submitted_at, updated_at, created_at) AS submitted_at
+       FROM wallet_topups
+       WHERE payment_status = 'SUBMITTED'
+       ORDER BY COALESCE(payment_submitted_at, updated_at, created_at) DESC, id DESC`
+    ).all();
+    const pendingOrders = prepareCached(
+      db,
+      `SELECT id, order_code AS code, price_charged_inr AS amount_inr, COALESCE(payment_submitted_at, updated_at, created_at) AS submitted_at
+       FROM orders
+       WHERE order_status = 'PAYMENT_SUBMITTED'
+       ORDER BY COALESCE(payment_submitted_at, updated_at, created_at) DESC, id DESC`
+    ).all();
+    const pendingResets = prepareCached(
+      db,
+      `SELECT id, reset_code AS code, price_charged_inr AS amount_inr, COALESCE(payment_submitted_at, updated_at, created_at) AS submitted_at
+       FROM password_reset_orders
+       WHERE status = 'PAYMENT_SUBMITTED'
+       ORDER BY COALESCE(payment_submitted_at, updated_at, created_at) DESC, id DESC`
+    ).all();
 
     const combinedPayments = [
       ...pendingTopups.map((r) => ({
@@ -165,46 +163,52 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
   // Dashboard KPI overview + PrimeAPI balance (never leaks API key).
   router.get('/overview', async (_req, res) => {
     const todayIst = getIstDateString();
-    const stats = db
-      .prepare(
-        `SELECT
-           SUM(CASE WHEN order_status = 'PAYMENT_SUBMITTED' THEN 1 ELSE 0 END) AS pending_payments,
-           SUM(CASE WHEN order_status IN ('PENDING', 'PROCESSING') THEN 1 ELSE 0 END) AS active_orders,
-           SUM(CASE WHEN order_status = 'SUBMISSION_FAILED' THEN 1 ELSE 0 END) AS failed_submissions,
-           SUM(CASE WHEN order_status = 'COMPLETED' THEN 1 ELSE 0 END) AS completed_orders,
-           SUM(CASE WHEN order_status = 'REJECTED' THEN 1 ELSE 0 END) AS rejected_orders,
-           SUM(CASE WHEN payment_status = 'VERIFIED' AND user_refunded = 0 THEN price_charged_inr ELSE 0 END) AS gross_revenue_inr,
-           SUM(CASE WHEN wholesale_cost_inr IS NOT NULL AND primeapi_refunded = 0 THEN wholesale_cost_inr ELSE 0 END) AS wholesale_cost_inr
-         FROM orders`
-      )
-      .get();
+    const stats = prepareCached(
+      db,
+      `SELECT
+         SUM(CASE WHEN order_status = 'PAYMENT_SUBMITTED' THEN 1 ELSE 0 END) AS pending_payments,
+         SUM(CASE WHEN order_status IN ('PENDING', 'PROCESSING') THEN 1 ELSE 0 END) AS active_orders,
+         SUM(CASE WHEN order_status = 'SUBMISSION_FAILED' THEN 1 ELSE 0 END) AS failed_submissions,
+         SUM(CASE WHEN order_status = 'COMPLETED' THEN 1 ELSE 0 END) AS completed_orders,
+         SUM(CASE WHEN order_status = 'REJECTED' THEN 1 ELSE 0 END) AS rejected_orders,
+         SUM(CASE WHEN payment_status = 'VERIFIED' AND user_refunded = 0 THEN price_charged_inr ELSE 0 END) AS gross_revenue_inr,
+         SUM(CASE WHEN wholesale_cost_inr IS NOT NULL AND primeapi_refunded = 0 THEN wholesale_cost_inr ELSE 0 END) AS wholesale_cost_inr
+       FROM orders`
+    ).get();
 
-    const resetStats = db
-      .prepare(
-        `SELECT
-           SUM(CASE WHEN status = 'PAYMENT_SUBMITTED' THEN 1 ELSE 0 END) AS pending_reset_payments,
-           SUM(CASE WHEN payment_status = 'VERIFIED' THEN price_charged_inr ELSE 0 END) AS reset_revenue_inr,
-           SUM(CASE WHEN wholesale_cost_inr IS NOT NULL THEN wholesale_cost_inr ELSE 0 END) AS reset_cost_inr
-         FROM password_reset_orders`
-      )
-      .get();
+    const resetStats = prepareCached(
+      db,
+      `SELECT
+         SUM(CASE WHEN status = 'PAYMENT_SUBMITTED' THEN 1 ELSE 0 END) AS pending_reset_payments,
+         SUM(CASE WHEN payment_status = 'VERIFIED' THEN price_charged_inr ELSE 0 END) AS reset_revenue_inr,
+         SUM(CASE WHEN wholesale_cost_inr IS NOT NULL THEN wholesale_cost_inr ELSE 0 END) AS reset_cost_inr
+       FROM password_reset_orders`
+    ).get();
 
-    const pendingWalletTopups = db
-      .prepare("SELECT COUNT(*) AS cnt FROM wallet_topups WHERE payment_status = 'SUBMITTED'")
-      .get().cnt;
-    const totalUsers = db.prepare("SELECT COUNT(*) AS cnt FROM users WHERE role = 'user'").get().cnt;
-    const totalPortalWallet = Number(
-      db.prepare("SELECT COALESCE(SUM(wallet_balance_inr), 0) AS total FROM users WHERE role = 'user'").get().total || 0
-    );
-    const totalTopupsVerified = Number(
-      db.prepare("SELECT COALESCE(SUM(amount_inr), 0) AS total FROM wallet_topups WHERE payment_status = 'VERIFIED'").get().total || 0
-    );
-    const totalRefunded = Number(
-      db.prepare("SELECT COALESCE(SUM(amount_inr), 0) AS total FROM wallet_transactions WHERE type = 'CREDIT_REFUND'").get().total || 0
-    );
-    const totalDebited = Number(
-      db.prepare("SELECT COALESCE(SUM(ABS(amount_inr)), 0) AS total FROM wallet_transactions WHERE amount_inr < 0 AND type IN ('DEBIT_ORDER', 'DEBIT_RESET')").get().total || 0
-    );
+    const topupAgg = prepareCached(
+      db,
+      `SELECT
+         SUM(CASE WHEN payment_status = 'SUBMITTED' THEN 1 ELSE 0 END) AS pending_cnt,
+         COALESCE(SUM(CASE WHEN payment_status = 'VERIFIED' THEN amount_inr ELSE 0 END), 0) AS verified_total
+       FROM wallet_topups`
+    ).get();
+    const pendingWalletTopups = Number(topupAgg?.pending_cnt || 0);
+    const totalTopupsVerified = Number(topupAgg?.verified_total || 0);
+    const userAgg = prepareCached(
+      db,
+      "SELECT COUNT(*) AS cnt, COALESCE(SUM(wallet_balance_inr), 0) AS total FROM users WHERE role = 'user'"
+    ).get();
+    const totalUsers = Number(userAgg?.cnt || 0);
+    const totalPortalWallet = Number(userAgg?.total || 0);
+    const txAgg = prepareCached(
+      db,
+      `SELECT
+         COALESCE(SUM(CASE WHEN type = 'CREDIT_REFUND' THEN amount_inr ELSE 0 END), 0) AS total_refunded,
+         COALESCE(SUM(CASE WHEN amount_inr < 0 AND type IN ('DEBIT_ORDER', 'DEBIT_RESET') THEN ABS(amount_inr) ELSE 0 END), 0) AS total_debited
+       FROM wallet_transactions`
+    ).get();
+    const totalRefunded = Number(txAgg?.total_refunded || 0);
+    const totalDebited = Number(txAgg?.total_debited || 0);
     const balanceRes = await primeApi.getBalance();
     const balanceInr = balanceRes.ok ? Number(balanceRes.balance) : null;
     const settings = getSettings(db);
@@ -318,7 +322,14 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
     }
     sql += ' ORDER BY o.created_at DESC LIMIT 300';
 
-    const rows = db.prepare(sql).all(...params);
+    const rows = !st && !q
+      ? prepareCached(
+          db,
+          `SELECT o.*, u.name AS user_name, u.email AS user_email, u.phone AS user_phone
+           FROM orders o JOIN users u ON u.id = o.user_id
+           ORDER BY o.created_at DESC LIMIT 300`
+        ).all()
+      : db.prepare(sql).all(...params);
     res.json({
       status: true,
       data: {
@@ -1553,7 +1564,14 @@ function createAdminRouter({ db, config, primeApi, payflow = null, auth, orderSe
     }
     sql += ' ORDER BY so.created_at DESC LIMIT 300';
 
-    const rows = db.prepare(sql).all(...params);
+    const rows = !st && !q
+      ? prepareCached(
+          db,
+          `SELECT so.*, u.name AS user_name, u.email AS user_email, u.phone AS user_phone
+           FROM service_orders so JOIN users u ON u.id = so.user_id
+           ORDER BY so.created_at DESC LIMIT 300`
+        ).all()
+      : db.prepare(sql).all(...params);
     res.json({
       status: true,
       data: { orders: rows.map((r) => catalogService.formatServiceOrder(r, { includeAdmin: true })) },

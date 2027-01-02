@@ -81,13 +81,12 @@ function createOrdersRouter({ db, config, auth, orderService }) {
 
   // Refresh active application statuses directly from the API provider (respects 2-min cooldown).
   router.post('/sync-status', auth.requireCsrf, orderWriteLimit, async (req, res) => {
-    const active = db
-      .prepare(
-        `SELECT id, order_status FROM orders
-         WHERE user_id = ? AND order_status IN ('PENDING', 'PROCESSING') AND primeapi_order_id IS NOT NULL
-         ORDER BY updated_at ASC LIMIT 10`
-      )
-      .all(req.user.id);
+    const active = prepareCached(
+      db,
+      `SELECT id, order_status FROM orders
+       WHERE user_id = ? AND order_status IN ('PENDING', 'PROCESSING') AND primeapi_order_id IS NOT NULL
+       ORDER BY updated_at ASC LIMIT 10`
+    ).all(req.user.id);
 
     const results = await Promise.allSettled(
       active.map((row) => orderService.refreshOrderStatus(row.id, { force: false }))
@@ -220,9 +219,10 @@ function createOrdersRouter({ db, config, auth, orderService }) {
     if (!orderId) {
       return res.status(400).json({ status: false, code: 400, error: 'Invalid order ID.' });
     }
-    const row = db
-      .prepare('SELECT * FROM orders WHERE id = ? AND user_id = ? LIMIT 1')
-      .get(orderId, req.user.id);
+    const row = prepareCached(
+      db,
+      'SELECT * FROM orders WHERE id = ? AND user_id = ? LIMIT 1'
+    ).get(orderId, req.user.id);
     if (!row) return res.status(404).json({ status: false, code: 404, error: 'Order not found.' });
     return res.json({ status: true, data: { order: orderService.formatOrderForClient(row, { revealPassword: true }) } });
   });

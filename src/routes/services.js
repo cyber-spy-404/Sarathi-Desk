@@ -257,17 +257,16 @@ function createServicesRouter({ db, config, auth, catalogService }) {
       });
     }
 
-    const row = db
-      .prepare(
-        `SELECT
-           SUM(CASE WHEN status IN ('SUBMITTING', 'PENDING') THEN 1 ELSE 0 END) AS pending,
-           SUM(CASE WHEN status = 'PROCESSING' THEN 1 ELSE 0 END) AS processing,
-           SUM(CASE WHEN status = 'SUCCESS' THEN 1 ELSE 0 END) AS approved,
-           SUM(CASE WHEN status IN ('FAILED', 'REFUNDED') THEN 1 ELSE 0 END) AS rejected,
-           MAX(updated_at) AS last_synced_at
-         FROM service_orders WHERE user_id = ? AND service_slug = ?`
-      )
-      .get(req.user.id, slug);
+    const row = prepareCached(
+      db,
+      `SELECT
+         SUM(CASE WHEN status IN ('SUBMITTING', 'PENDING') THEN 1 ELSE 0 END) AS pending,
+         SUM(CASE WHEN status = 'PROCESSING' THEN 1 ELSE 0 END) AS processing,
+         SUM(CASE WHEN status = 'SUCCESS' THEN 1 ELSE 0 END) AS approved,
+         SUM(CASE WHEN status IN ('FAILED', 'REFUNDED') THEN 1 ELSE 0 END) AS rejected,
+         MAX(updated_at) AS last_synced_at
+       FROM service_orders WHERE user_id = ? AND service_slug = ?`
+    ).get(req.user.id, slug);
     const pending = Number(row?.pending || 0);
     const processing = Number(row?.processing || 0);
     const approved = Number(row?.approved || 0);

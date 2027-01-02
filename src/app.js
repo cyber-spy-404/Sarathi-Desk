@@ -180,6 +180,8 @@ function createApp(config, db) {
     if (!req.user || req.user.role !== 'admin') {
       return res.status(403).json({ status: false, code: 403, error: 'Admin access required.' });
     }
+    res.locals.cacheCompressedStatic = true;
+    res.locals.compressCacheKey = 'private:admin.js';
     return res.sendFile(path.join(privateViewsDir, 'admin.js'));
   });
 
@@ -189,6 +191,8 @@ function createApp(config, db) {
     if (req.user && req.user.role !== 'admin') {
       return res.status(403).json({ status: false, code: 403, error: 'Admin access required.' });
     }
+    res.locals.cacheCompressedStatic = true;
+    res.locals.compressCacheKey = 'private:admin-login.js';
     return res.sendFile(path.join(privateViewsDir, 'admin-login.js'));
   });
 
@@ -207,9 +211,12 @@ function createApp(config, db) {
     if (!isAdminEntry) {
       return res.status(404).json({ status: false, code: 404, error: 'Not found.' });
     }
+    res.locals.cacheCompressedStatic = true;
     if (!req.user) {
+      res.locals.compressCacheKey = 'private:admin-login.html';
       return res.sendFile(path.join(privateViewsDir, 'admin-login.html'));
     }
+    res.locals.compressCacheKey = 'private:admin.html';
     return res.sendFile(path.join(privateViewsDir, 'admin.html'));
   });
 
@@ -227,6 +234,8 @@ function createApp(config, db) {
   // Full directory page listing all 21 main services & all 84 sub-services.
   app.get(['/services', '/services/'], (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    res.locals.cacheCompressedStatic = true;
+    res.locals.compressCacheKey = 'public:services.html';
     return res.sendFile(path.join(publicDir, 'services.html'));
   });
 
@@ -237,6 +246,8 @@ function createApp(config, db) {
       return res.status(404).sendFile(path.join(publicDir, 'index.html'));
     }
     res.setHeader('Cache-Control', 'no-store');
+    res.locals.cacheCompressedStatic = true;
+    res.locals.compressCacheKey = 'public:service.html';
     return res.sendFile(path.join(publicDir, 'service.html'));
   });
 
@@ -245,6 +256,8 @@ function createApp(config, db) {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     res.setHeader('Referrer-Policy', 'no-referrer');
+    res.locals.cacheCompressedStatic = true;
+    res.locals.compressCacheKey = 'public:reset-password.html';
     return res.sendFile(path.join(publicDir, 'reset-password.html'));
   });
 
@@ -252,6 +265,8 @@ function createApp(config, db) {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     res.setHeader('Referrer-Policy', 'no-referrer');
+    res.locals.cacheCompressedStatic = true;
+    res.locals.compressCacheKey = 'public:qr-approve.html';
     return res.sendFile(path.join(publicDir, 'qr-approve.html'));
   });
 

@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { encryptText, decryptText, generateOrderCode } = require('../crypto');
+const { prepareCached } = require('../db');
 const { validateRcDocumentDataUri } = require('./catalog');
 const { logAudit } = require('./audit');
 
@@ -258,7 +259,7 @@ function createQuickChecksService(db, config, mailer = null, webPush = null, tel
   }
 
   function countPending() {
-    const row = db.prepare("SELECT COUNT(*) AS cnt FROM quick_check_requests WHERE status = 'PENDING'").get();
+    const row = prepareCached(db, "SELECT COUNT(*) AS cnt FROM quick_check_requests WHERE status = 'PENDING'").get();
     return Number(row?.cnt || 0);
   }
 
